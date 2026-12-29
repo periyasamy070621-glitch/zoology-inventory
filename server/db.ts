@@ -415,7 +415,6 @@ export function initSchema(db: Database.Database) {
     session_timeout_minutes: '60',
     low_stock_alert_enabled: '1',
     academic_year: '2026-2027',
-    flask_port: '5000',
   };
   for (const [k, v] of Object.entries(defaults)) {
     insertSetting.run(k, v);

@@ -85,7 +85,7 @@ export function ReportsView({
       <div className="flex flex-wrap items-end justify-between gap-4 no-print">
         <div>
           <h1 className="text-2xl font-bold text-[#0F294A]">Reports Centre</h1>
-          <p className="text-sm text-slate-500 mt-1">All 22 live SQLite reports with date filtering, CSV, Excel (.xlsx), and print/PDF output.</p>
+          <p className="text-sm text-slate-500 mt-1">All 22 live department reports with date filtering, CSV, Excel (.xlsx), and print/PDF output.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button

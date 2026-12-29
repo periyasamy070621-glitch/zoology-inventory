@@ -53,7 +53,6 @@ When installed via the `.exe`, your SQLite database, backups, and uploaded photo
 - CSV/XLSX Import with preview, validation, and duplicate detection
 - Safe SQLite Backup & Restore with validation
 - Staff Management & activity audit log
-- Downloadable standalone **Python 3 + Flask + SQLite** bundle inside the app (`Settings → Download zoology_inventory_flask.zip`)
 
 ---
 

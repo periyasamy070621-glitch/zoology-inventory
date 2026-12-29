@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, EyeOff, ShieldCheck, AlertCircle, Download } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { apiFetch, setAuthToken } from '../api';
 import type { AuthUser } from '../types';
 import { inputCls, labelCls } from './SharedUI';
@@ -145,11 +145,11 @@ export function AuthScreen({
                 Structured register for laboratory equipment, batch-tracked chemicals, glassware, zoological specimens, prepared microscope slides, educational models, stock movements, and borrowing.
               </p>
               <div className="mt-6 pt-5 border-t border-white/20 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-300">
-                <span>SQLite Relational Register</span>
+                <span>Centralized Department Register</span>
                 <span aria-hidden="true">·</span>
                 <span>Role-Based Staff Access</span>
                 <span aria-hidden="true">·</span>
-                <span>Offline Windows Desktop Ready</span>
+                <span>Complete Audit History</span>
               </div>
             </div>
           </div>
@@ -336,13 +336,7 @@ export function AuthScreen({
 
             <div className="mt-8 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <span>Developed by Periyasamy M. · Computer Science</span>
-              <a
-                href="/api/export/python-bundle"
-                className="inline-flex items-center gap-1 font-medium text-[#1D5EA8] hover:underline whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Python Flask Desktop ZIP
-              </a>
+              <span>Department of Zoology</span>
             </div>
           </div>
         </div>

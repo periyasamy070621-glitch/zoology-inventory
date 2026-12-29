@@ -14,7 +14,7 @@ import {
   Line,
   Legend,
 } from 'recharts';
-import { Download, RefreshCw, Plus } from 'lucide-react';
+import { RefreshCw, Plus } from 'lucide-react';
 import { apiFetch } from '../api';
 import type { DashboardData, NavPage, CategorySlug } from '../types';
 import { StatusText, formatDate, inputCls } from './SharedUI';
@@ -126,13 +126,6 @@ export function DashboardView({
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
           </button>
-          <a
-            href="/api/export/python-bundle"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#0F294A] hover:bg-[#163761] rounded-md whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Download Flask App
-          </a>
         </div>
       </div>
 

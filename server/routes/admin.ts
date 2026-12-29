@@ -5,7 +5,6 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import { getDb, getSetting, DB_PATH, BACKUPS_DIR, closeAndReopenDb, generateCode } from '../db.ts';
 import { requireAuth, requireAdmin, hashPassword, verifyPassword, logActivity, type AuthedRequest } from '../auth.ts';
-import { buildFlaskBundleZip } from '../flaskBundle.ts';
 
 const router = express.Router();
 
@@ -623,10 +622,11 @@ router.post('/backups/create', requireAdmin, async (req: AuthedRequest, res) => 
     }
     await db.backup(dest);
     const stat = fs.statSync(dest);
-    logActivity(req.user, 'BACKUP', 'Backup & Restore', filename, 'Created manual SQLite database backup');
+    logActivity(req.user, 'BACKUP', 'Backup & Restore', filename, 'Created manual backup');
     res.status(201).json({ filename, sizeBytes: stat.size, message: `Backup "${filename}" created.` });
   } catch (err: unknown) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Backup failed.' });
+    console.error('[Backup Error]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Backup failed. Please try again.' });
   }
 });
 
@@ -660,7 +660,7 @@ router.post('/backups/restore', requireAdmin, uploadMemory.single('backup'), (re
   }
 
   if (!bufferToRestore || bufferToRestore.length < 100 || !bufferToRestore.subarray(0, 16).equals(SQLITE_MAGIC)) {
-    res.status(400).json({ error: 'Invalid backup file. Must be a valid SQLite 3 database (.db).' });
+    res.status(400).json({ error: 'Invalid backup file. Please upload a valid backup file.' });
     return;
   }
 
@@ -783,48 +783,39 @@ router.get('/activity-logs', requireAdmin, (_req, res) => {
 });
 
 // ==================== SETTINGS ====================
+const ALLOWED_SETTING_KEYS = [
+  'institution_name',
+  'department_name',
+  'system_title',
+  'near_expiry_days',
+  'session_timeout_minutes',
+  'low_stock_alert_enabled',
+  'academic_year',
+];
+
 router.get('/settings', requireAuth, (_req, res) => {
   const db = getDb();
   const rows = db.prepare(`SELECT key, value FROM application_settings`).all() as Array<{ key: string; value: string }>;
   const settings: Record<string, string> = {};
-  for (const r of rows) settings[r.key] = r.value;
+  for (const r of rows) {
+    if (ALLOWED_SETTING_KEYS.includes(r.key)) settings[r.key] = r.value;
+  }
   res.json({ settings });
 });
 
 router.put('/settings', requireAdmin, (req: AuthedRequest, res) => {
   const db = getDb();
-  const allowedKeys = [
-    'institution_name',
-    'department_name',
-    'system_title',
-    'near_expiry_days',
-    'session_timeout_minutes',
-    'low_stock_alert_enabled',
-    'academic_year',
-  ];
   const stmt = db.prepare(
     `INSERT INTO application_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
   );
   db.transaction(() => {
-    for (const k of allowedKeys) {
+    for (const k of ALLOWED_SETTING_KEYS) {
       if (req.body?.[k] !== undefined) stmt.run(k, String(req.body[k]).trim());
     }
   })();
   logActivity(req.user, 'UPDATE_SETTINGS', 'Settings', 'application_settings', 'Updated system settings');
   res.json({ message: 'Settings saved.' });
-});
-
-// ==================== DOWNLOADABLE PYTHON FLASK + SQLITE BUNDLE ====================
-router.get('/export/python-bundle', async (_req, res) => {
-  try {
-    const zipBuffer = await buildFlaskBundleZip();
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', 'attachment; filename="zoology_inventory_flask.zip"');
-    res.send(zipBuffer);
-  } catch (err: unknown) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to package Python Flask bundle.' });
-  }
 });
 
 export default router;

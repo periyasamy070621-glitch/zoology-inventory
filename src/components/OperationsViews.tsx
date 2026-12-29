@@ -127,7 +127,7 @@ export function StockInView({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#0F294A]">Stock In</h1>
-        <p className="text-sm text-slate-500 mt-1">Record incoming laboratory purchases and stock receipts inside atomic SQLite transactions.</p>
+        <p className="text-sm text-slate-500 mt-1">Record incoming laboratory purchases and stock receipts safely with automatic stock updates.</p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">

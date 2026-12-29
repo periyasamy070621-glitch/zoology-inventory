@@ -26,6 +26,7 @@ files:
   - "!**/*.map"
 
 # Unpack native N-API SQLite addon so Electron loads prebuilds/win32-x64.node cleanly on Windows
+npmRebuild: false
 asar: true
 asarUnpack:
   - "node_modules/better-sqlite3/**/*"

@@ -225,7 +225,7 @@ export function BackupView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#0F294A]">Backup &amp; Restore</h1>
-          <p className="text-sm text-slate-500 mt-1">Safely snapshot and restore the local SQLite database (`zoology_inventory.db`). Every restore saves a safety copy first.</p>
+          <p className="text-sm text-slate-500 mt-1">Create safety snapshots and restore your department inventory records. Every restore keeps a safety copy first.</p>
         </div>
         <button
           type="button"
@@ -240,15 +240,15 @@ export function BackupView({
 
       <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-[#0F294A]">Restore from Local .db File</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Backup files are verified against the SQLite 3 format header before restoring.</p>
+          <h2 className="text-sm font-semibold text-[#0F294A]">Restore from Backup File</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Uploaded backup files are validated automatically before restoring.</p>
         </div>
         <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
           <Upload className="w-3.5 h-3.5" />
-          Upload .db Backup
+          Upload Backup File
           <input
             type="file"
-            accept=".db,.sqlite,.sqlite3"
+            accept=".db"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -466,7 +466,7 @@ export function StaffView({
   );
 }
 
-// ==================== SETTINGS, PASSWORD & FLASK BUNDLE ====================
+// ==================== SETTINGS & PASSWORD ====================
 export function SettingsView({
   user,
   notify,
@@ -515,28 +515,8 @@ export function SettingsView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[#0F294A]">Settings &amp; Desktop Bundle</h1>
-        <p className="text-sm text-slate-500 mt-1">Manage your account password, laboratory configuration, and download the offline Windows Python Flask project.</p>
-      </div>
-
-      {/* Downloadable Python Flask Desktop App Card */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="max-w-2xl">
-          <h2 className="text-base font-bold text-[#0F294A]">Download Python 3 + Flask + SQLite Desktop Bundle</h2>
-          <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-            Complete modular Python project structured for a low-end Windows laptop (8 GB RAM, offline capable). Includes <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">app.py</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">database/schema.sql</code>, models, routes, templates, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">requirements.txt</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">run_windows.bat</code>, unit tests, and a beginner-friendly Windows installation guide.
-          </p>
-          <p className="text-xs text-slate-500 mt-2 font-mono-num">
-            Local command: python app.py &nbsp;·&nbsp; Browser URL: http://127.0.0.1:5000
-          </p>
-        </div>
-        <a
-          href="/api/export/python-bundle"
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F294A] hover:bg-[#163761] rounded-md shrink-0 whitespace-nowrap"
-        >
-          <Download className="w-4 h-4" />
-          Download zoology_inventory_flask.zip
-        </a>
+        <h1 className="text-2xl font-bold text-[#0F294A]">Settings &amp; Password</h1>
+        <p className="text-sm text-slate-500 mt-1">Manage your account password and department inventory configuration.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
