@@ -1,0 +1,51 @@
+appId: in.edu.gacsalem7.zoology.inventory
+productName: Zoology Lab Inventory
+copyright: "Copyright © 2026 Periyasamy M. — Government Arts College, Salem – 7"
+
+directories:
+  output: release
+  buildResources: electron
+
+extraMetadata:
+  main: electron/main.cjs
+  name: zoology-lab-inventory
+  description: "Zoology Laboratory Inventory Management System for Government Arts College, Salem – 7"
+  author: "Periyasamy M. <Computer Science Department>"
+
+files:
+  - electron/main.cjs
+  - electron/icon.ico
+  - electron/icon.png
+  - dist/**/*
+  - dist-server/**/*
+  - package.json
+  - node_modules/better-sqlite3/package.json
+  - node_modules/better-sqlite3/lib/**/*
+  - node_modules/better-sqlite3/prebuilds/win32-x64.node
+  - node_modules/node-addon-api/**/*
+  - "!**/*.map"
+
+# Unpack native N-API SQLite addon so Electron loads prebuilds/win32-x64.node cleanly on Windows
+asar: true
+asarUnpack:
+  - "node_modules/better-sqlite3/**/*"
+  - "node_modules/node-addon-api/**/*"
+
+win:
+  icon: electron/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "Zoology-Lab-Inventory-Setup-${version}.exe"
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: "Zoology Lab Inventory"
+  uninstallDisplayName: "Zoology Laboratory Inventory Management System"
+  deleteAppDataOnUninstall: false

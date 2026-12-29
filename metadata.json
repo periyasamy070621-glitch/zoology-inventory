@@ -1,0 +1,6 @@
+{
+  "name": "Zoology Laboratory Inventory Management System",
+  "description": "Database-driven laboratory inventory management system for the Department of Zoology, Government Arts College, Salem – 7. Developed by Periyasamy M.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
