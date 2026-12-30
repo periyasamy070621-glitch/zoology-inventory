@@ -334,6 +334,92 @@
     if (state.view === "settings") return renderSettings(content);
   }
 
+  // ==================== DASHBOARD CHARTS (ZERO-DEPENDENCY SVG) ====================
+  function renderBarChartSvg(items, colors, valueSuffix) {
+    const W = 440;
+    const H = 205;
+    const padL = 34;
+    const padR = 14;
+    const padT = 24;
+    const padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxVal = Math.max(1, ...items.map((d) => Number(d.value || 0)));
+    const niceMax = maxVal <= 4 ? 4 : Math.ceil(maxVal / 4) * 4;
+    const steps = 4;
+
+    let grid = "";
+    for (let i = 0; i <= steps; i++) {
+      const val = Math.round((niceMax / steps) * i);
+      const y = padT + plotH - (plotH * i) / steps;
+      grid += `<line class="chart-grid-line" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`;
+      grid += `<text class="chart-axis-label" x="${padL - 8}" y="${y + 4}" text-anchor="end">${val}</text>`;
+    }
+
+    const slot = plotW / Math.max(1, items.length);
+    const barW = Math.min(46, Math.max(18, slot * 0.56));
+    let bars = "";
+    items.forEach((d, idx) => {
+      const v = Number(d.value || 0);
+      const h = (v / niceMax) * plotH;
+      const x = padL + slot * idx + (slot - barW) / 2;
+      const y = padT + plotH - h;
+      const color = colors[idx % colors.length];
+      const titleText = d.tooltip || `${d.label}: ${v}${valueSuffix || ""}`;
+      bars += `<g>
+        <rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="4" fill="${color}">
+          <title>${esc(titleText)}</title>
+        </rect>
+        <text class="chart-value-label" x="${(x + barW / 2).toFixed(1)}" y="${Math.max(14, y - 6).toFixed(1)}" text-anchor="middle">${v}</text>
+        <text class="chart-axis-label" x="${(x + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle">${esc(d.label)}</text>
+      </g>`;
+    });
+
+    return `<div class="chart-wrap"><svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img">${grid}${bars}</svg></div>`;
+  }
+
+  function renderDonutChartSvg(items, colors, centerLabel) {
+    const total = items.reduce((acc, d) => acc + Number(d.value || 0), 0);
+    const R = 58;
+    const C = 2 * Math.PI * R;
+    let offset = 0;
+    let arcs = `<circle cx="82" cy="82" r="${R}" fill="none" stroke="var(--surface-alt)" stroke-width="22"/>`;
+
+    if (total > 0) {
+      items.forEach((d, idx) => {
+        const v = Number(d.value || 0);
+        if (v <= 0) return;
+        const dash = (v / total) * C;
+        const color = colors[idx % colors.length];
+        arcs += `<circle cx="82" cy="82" r="${R}" fill="none" stroke="${color}" stroke-width="22"
+          stroke-dasharray="${dash.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+          transform="rotate(-90 82 82)"><title>${esc(d.label)}: ${v} (${Math.round((v / total) * 100)}%)</title></circle>`;
+        offset += dash;
+      });
+    }
+
+    const legend = items
+      .map((d, idx) => {
+        const v = Number(d.value || 0);
+        const pct = total > 0 ? Math.round((v / total) * 100) : 0;
+        const color = colors[idx % colors.length];
+        return `<div class="legend-row">
+          <span class="legend-left"><span class="legend-swatch" style="background:${color}"></span>${esc(d.label)}</span>
+          <span class="legend-val">${v} <span class="muted" style="font-weight:400;">(${pct}%)</span></span>
+        </div>`;
+      })
+      .join("");
+
+    return `<div class="donut-layout">
+      <svg class="donut-svg" viewBox="0 0 164 164" role="img">
+        ${arcs}
+        <text class="donut-center-val" x="82" y="81" text-anchor="middle">${total}</text>
+        <text class="donut-center-sub" x="82" y="99" text-anchor="middle">${esc(centerLabel)}</text>
+      </svg>
+      <div class="chart-legend">${legend}</div>
+    </div>`;
+  }
+
   // ==================== DASHBOARD ====================
   async function renderDashboard(container) {
     const res = await api().get_dashboard(state.token);
@@ -344,18 +430,34 @@
     }
     const d = res.data;
     if (typeof d.recycle_bin_count === "number") updateRecycleBadge(d.recycle_bin_count);
-    const maxCount = Math.max(1, ...d.categories.map((c) => c.item_count));
 
-    const barRows = d.categories
-      .map(
-        (c) => `
-        <div class="bar-row">
-          <span>${esc(c.label)}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((c.item_count / maxCount) * 100)}%"></div></div>
-          <span class="bar-count">${c.item_count}</span>
-        </div>`
-      )
-      .join("");
+    const catColors = ["#1D5EA8", "#0F766E", "#D97706", "#4F46E5", "#64748B"];
+    const condColors = ["#047857", "#D97706", "#EA580C", "#B91C1C"];
+    const maintColors = ["#D97706", "#2563EB", "#047857", "#B91C1C"];
+
+    const catBarData = d.categories.map((c) => ({
+      label: c.label,
+      value: c.item_count,
+      tooltip: `${c.label}: ${c.item_count} item(s), ${c.total_qty} total units`,
+    }));
+    const catBarHtml = renderBarChartSvg(catBarData, catColors);
+    const catDonutHtml = renderDonutChartSvg(catBarData, catColors, "Items");
+
+    const condItems = (d.condition_breakdown || [
+      { label: "Good", count: 0 },
+      { label: "Fair", count: 0 },
+      { label: "Needs Repair", count: 0 },
+      { label: "Damaged", count: 0 },
+    ]).map((c) => ({ label: c.label, value: c.count }));
+    const condDonutHtml = renderDonutChartSvg(condItems, condColors, "Tracked");
+
+    const maintBarData = [
+      { label: "Pending", value: d.maintenance.pending_only_count ?? d.maintenance.pending_count },
+      { label: "In Progress", value: d.maintenance.in_progress_count ?? 0 },
+      { label: "Completed", value: d.maintenance.completed_count },
+      { label: "Damaged", value: d.maintenance.damaged_count },
+    ];
+    const maintBarHtml = renderBarChartSvg(maintBarData, maintColors, " log(s)");
 
     const attentionHtml =
       d.attention_items.length === 0
@@ -390,7 +492,7 @@
       <div class="page-header">
         <div>
           <h1>Dashboard</h1>
-          <p>Live laboratory inventory summary and maintenance overview.</p>
+          <p>Live laboratory inventory charts, summary metrics, and maintenance overview.</p>
         </div>
         <button class="btn-primary" id="dash-add-maint" type="button">+ Log Maintenance</button>
       </div>
@@ -418,28 +520,49 @@
         </div>
       </div>
 
-      <div class="two-col">
+      <div class="charts-grid">
         <div class="card">
           <div class="card-header">
             <h2>Inventory by Category</h2>
-            <span class="muted" style="font-size:12px;">${d.expiring_chemicals} expiring chemical(s) within ${d.near_expiry_days} days</span>
+            <span class="muted" style="font-size:12px;">${d.expiring_chemicals} expiring chemical(s)</span>
           </div>
-          <div class="card-pad">
-            <div class="bar-list">${barRows}</div>
-          </div>
+          <div class="card-pad">${catBarHtml}</div>
         </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Category Distribution</h2>
+            <span class="muted" style="font-size:12px;">Share of total items</span>
+          </div>
+          <div class="card-pad">${catDonutHtml}</div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Item Condition Breakdown</h2>
+            <span class="muted" style="font-size:12px;">Active inventory health</span>
+          </div>
+          <div class="card-pad">${condDonutHtml}</div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Maintenance Status Overview</h2>
+            <span class="muted" style="font-size:12px;">${d.maintenance.total_records} total log(s)</span>
+          </div>
+          <div class="card-pad">${maintBarHtml}</div>
+        </div>
+      </div>
+
+      <div class="two-col">
         <div class="card">
           <div class="card-header"><h2>Items Needing Attention</h2></div>
           ${attentionHtml}
         </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h2>Recent Maintenance Activity</h2>
-          <button class="btn-outline btn-sm" id="dash-view-maint" type="button">View All</button>
+        <div class="card">
+          <div class="card-header">
+            <h2>Recent Maintenance Activity</h2>
+            <button class="btn-outline btn-sm" id="dash-view-maint" type="button">View All</button>
+          </div>
+          ${maintHtml}
         </div>
-        ${maintHtml}
       </div>
     `;
 

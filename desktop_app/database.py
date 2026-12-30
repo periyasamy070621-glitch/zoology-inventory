@@ -1246,6 +1246,8 @@ class LabDatabase:
                 """
                 SELECT
                     COUNT(*) AS total_records,
+                    SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending_only_count,
+                    SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress_count,
                     SUM(CASE WHEN status IN ('Pending', 'In Progress', 'Needs Repair') THEN 1 ELSE 0 END) AS pending_count,
                     SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) AS completed_count,
                     SUM(CASE WHEN status = 'Damaged' THEN 1 ELSE 0 END) AS damaged_count,
@@ -1257,6 +1259,22 @@ class LabDatabase:
                 """,
                 (today,),
             ).fetchone()
+
+            cond_rows = conn.execute(
+                """
+                SELECT i.condition_status AS status, COUNT(*) AS cnt
+                FROM inventory_items i
+                JOIN categories c ON c.id = i.category_id
+                WHERE i.is_archived = 0
+                  AND c.slug IN ('equipment', 'chemicals', 'glassware', 'specimens', 'charts')
+                GROUP BY i.condition_status
+                """
+            ).fetchall()
+            cond_map = {str(r["status"]): int(r["cnt"]) for r in cond_rows}
+            condition_breakdown = [
+                {"label": label, "count": cond_map.get(label, 0)}
+                for label in ("Good", "Fair", "Needs Repair", "Damaged")
+            ]
 
             recent_maint = conn.execute(
                 """
@@ -1305,12 +1323,15 @@ class LabDatabase:
                 "maintenance": {
                     "total_records": int(maint_row["total_records"] or 0),
                     "pending_count": int(maint_row["pending_count"] or 0),
+                    "pending_only_count": int(maint_row["pending_only_count"] or 0),
+                    "in_progress_count": int(maint_row["in_progress_count"] or 0),
                     "completed_count": int(maint_row["completed_count"] or 0),
                     "damaged_count": int(maint_row["damaged_count"] or 0),
                     "due_soon_count": int(maint_row["due_soon_count"] or 0),
                     "total_cost": round(float(maint_row["total_cost"] or 0), 2),
                 },
                 "categories": categories,
+                "condition_breakdown": condition_breakdown,
                 "recent_maintenance": [dict(r) for r in recent_maint],
                 "attention_items": [dict(r) for r in attention_items],
             }
