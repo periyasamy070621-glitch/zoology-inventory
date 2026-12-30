@@ -336,7 +336,7 @@ class LabDatabase:
                     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
                 );
 
-                CREATE TABLE IF NOT EXISTS roles (
+                CREATE TABLE IF NOT EXISTS desktop_roles (
                     role_key TEXT PRIMARY KEY,
                     display_name TEXT NOT NULL,
                     permissions_json TEXT NOT NULL,
@@ -347,7 +347,7 @@ class LabDatabase:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                     full_name TEXT NOT NULL,
-                    role TEXT NOT NULL REFERENCES roles(role_key),
+                    role TEXT NOT NULL REFERENCES desktop_roles(role_key),
                     password_hash TEXT NOT NULL,
                     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
                     failed_login_count INTEGER NOT NULL DEFAULT 0,
@@ -509,10 +509,20 @@ class LabDatabase:
             for rkey, rname, rperms, rdesc in role_seeds:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO roles (role_key, display_name, permissions_json, description)
+                    INSERT OR IGNORE INTO desktop_roles (role_key, display_name, permissions_json, description)
                     VALUES (?, ?, ?, ?)
                     """,
                     (rkey, rname, rperms, rdesc),
+                )
+
+            # Ensure compatibility if a legacy Python v3 DB already stored role_key in `roles`
+            roles_cols = self._existing_columns(conn, "roles")
+            if "role_key" in roles_cols:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO desktop_roles (role_key, display_name, permissions_json, description)
+                    SELECT role_key, display_name, permissions_json, description FROM roles
+                    """
                 )
 
             # Seed required categories non-destructively
