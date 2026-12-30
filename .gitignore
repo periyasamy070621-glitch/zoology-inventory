@@ -10,3 +10,8 @@ coverage/
 *.log
 .env*
 !.env.example
+dist_py/
+build_py/
+__pycache__/
+*.pyc
+*.pyo

@@ -1,4 +1,4 @@
-name: Build Lightweight Windows Installer (.exe)
+name: Build Lightweight Python Windows Installer (.exe)
 
 on:
   push:
@@ -14,90 +14,39 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Lightweight Windows Installer
+    name: Build PyWebView Windows Installer
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
         with:
-          node-version: "22"
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
 
-      - name: Install project dependencies
-        run: npm install --legacy-peer-deps
+      - name: Install required Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
 
-      - name: Verify Windows native module exists
+      - name: Run automated tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Package lightweight desktop app with PyInstaller
+        run: pyinstaller pyinstaller.spec --noconfirm --clean --distpath dist_py --workpath build_py
+
+      - name: Report packaged app folder size
         shell: pwsh
         run: |
-          if (-not (Test-Path "node_modules/better-sqlite3/prebuilds/win32-x64.node")) {
-            throw "Missing required native prebuild at node_modules/better-sqlite3/prebuilds/win32-x64.node"
-          }
-          Write-Host "Found native win32-x64.node prebuild."
+          $bytes = (Get-ChildItem "dist_py/ZoologyLabInventory" -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          $mb = [Math]::Round($bytes / 1MB, 2)
+          Write-Host "Packaged folder size (uncompressed): $mb MB"
 
-      - name: Build frontend assets
-        run: npm run build
-
-      - name: Build minified backend server bundle
-        run: npm run build:server
-
-      - name: Assemble minimal runtime staging directory
-        shell: pwsh
-        run: |
-          $staging = "staging"
-          if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
-          New-Item -ItemType Directory -Path "$staging/runtime" | Out-Null
-          New-Item -ItemType Directory -Path "$staging/dist" | Out-Null
-          New-Item -ItemType Directory -Path "$staging/server/node_modules/better-sqlite3/lib" | Out-Null
-          New-Item -ItemType Directory -Path "$staging/server/node_modules/better-sqlite3/prebuilds" | Out-Null
-
-          # Copy icon and frontend static output (excluding sourcemaps)
-          Copy-Item "electron/icon.ico" "$staging/icon.ico"
-          Get-ChildItem "dist" -Recurse -File | Where-Object { $_.Extension -ne ".map" } | ForEach-Object {
-            $rel = $_.FullName.Substring((Resolve-Path "dist").Path.Length + 1)
-            $dest = Join-Path "$staging/dist" $rel
-            $dir = Split-Path $dest -Parent
-            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-            Copy-Item $_.FullName $dest
-          }
-
-          # Copy server bundle, runner, and ONLY Windows x64 SQLite addon (cuts ~25 MB of unused OS prebuilds)
-          Copy-Item "dist-server/server.cjs" "$staging/server/server.cjs"
-          Copy-Item "windows/runner.cjs" "$staging/server/runner.cjs"
-          Copy-Item "node_modules/better-sqlite3/package.json" "$staging/server/node_modules/better-sqlite3/package.json"
-          Copy-Item "node_modules/better-sqlite3/lib/*" "$staging/server/node_modules/better-sqlite3/lib" -Recurse
-          Copy-Item "node_modules/better-sqlite3/prebuilds/win32-x64.node" "$staging/server/node_modules/better-sqlite3/prebuilds/win32-x64.node"
-
-          # Copy official Node.js runtime executable
-          $nodePath = (Get-Command node).Source
-          Copy-Item $nodePath "$staging/runtime/node.exe"
-          Write-Host "Copied Node runtime from $nodePath"
-
-      - name: Compile native Windows launcher (.exe)
-        shell: pwsh
-        run: |
-          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          if (-not (Test-Path $csc)) {
-            $csc = "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
-          }
-          if (-not (Test-Path $csc)) {
-            throw "Could not find .NET Framework csc.exe compiler."
-          }
-          & $csc /nologo /target:winexe /optimize+ /platform:x64 `
-            /out:staging/ZoologyLabInventory.exe `
-            /win32icon:electron/icon.ico `
-            /r:System.Windows.Forms.dll `
-            /r:System.Drawing.dll `
-            windows\Launcher.cs
-          if ($LASTEXITCODE -ne 0) {
-            throw "C# launcher compilation failed."
-          }
-          $sizeKB = [Math]::Round((Get-Item "staging/ZoologyLabInventory.exe").Length / 1KB, 1)
-          Write-Host "Compiled native launcher: $sizeKB KB"
-
-      - name: Build compact LZMA2 installer with Inno Setup
+      - name: Build compact LZMA2 Windows installer with Inno Setup
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -110,12 +59,12 @@ jobs:
           }
           if (Test-Path "release") { Remove-Item -Recurse -Force "release" }
           New-Item -ItemType Directory -Path "release" | Out-Null
-          & $iscc windows\installer.iss
+          & $iscc installer\zoology_setup.iss
           if ($LASTEXITCODE -ne 0) {
-            throw "Inno Setup installer build failed."
+            throw "Inno Setup compilation failed."
           }
 
-      - name: Report installer size
+      - name: Report final installer size
         shell: pwsh
         run: |
           Get-ChildItem -Path release -File | ForEach-Object {
