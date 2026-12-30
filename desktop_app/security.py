@@ -16,6 +16,8 @@ SCRYPT_N = 16384
 SCRYPT_R = 8
 SCRYPT_P = 1
 SCRYPT_DKLEN = 32
+SCRYPT_MAXMEM = 64 * 1024 * 1024
+PBKDF2_ITERATIONS = 310000
 SALT_BYTES = 16
 
 MIN_PASSWORD_LENGTH = 8
@@ -23,45 +25,58 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,40}$")
 
 
 def hash_password(password: str) -> str:
-    """Return a salted scrypt password hash string."""
+    """Return a salted scrypt (or pbkdf2_sha256 fallback) password hash string."""
     if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
     salt = secrets.token_bytes(SALT_BYTES)
-    digest = hashlib.scrypt(
-        password.encode("utf-8"),
-        salt=salt,
-        n=SCRYPT_N,
-        r=SCRYPT_R,
-        p=SCRYPT_P,
-        dklen=SCRYPT_DKLEN,
-    )
     salt_b64 = base64.b64encode(salt).decode("ascii")
-    hash_b64 = base64.b64encode(digest).decode("ascii")
-    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt_b64}${hash_b64}"
+    try:
+        digest = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=SCRYPT_N,
+            r=SCRYPT_R,
+            p=SCRYPT_P,
+            dklen=SCRYPT_DKLEN,
+            maxmem=SCRYPT_MAXMEM,
+        )
+        hash_b64 = base64.b64encode(digest).decode("ascii")
+        return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt_b64}${hash_b64}"
+    except (AttributeError, ValueError, OSError):
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+        hash_b64 = base64.b64encode(digest).decode("ascii")
+        return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt_b64}${hash_b64}"
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify a password against a stored scrypt hash in constant time."""
+    """Verify a password against a stored scrypt or pbkdf2_sha256 hash in constant time."""
     if not password or not stored_hash:
         return False
     try:
         parts = stored_hash.split("$")
-        if len(parts) != 6 or parts[0] != "scrypt":
-            return False
-        n = int(parts[1])
-        r = int(parts[2])
-        p = int(parts[3])
-        salt = base64.b64decode(parts[4].encode("ascii"))
-        expected = base64.b64decode(parts[5].encode("ascii"))
-        derived = hashlib.scrypt(
-            password.encode("utf-8"),
-            salt=salt,
-            n=n,
-            r=r,
-            p=p,
-            dklen=len(expected),
-        )
-        return hmac.compare_digest(derived, expected)
+        if len(parts) == 6 and parts[0] == "scrypt":
+            n = int(parts[1])
+            r = int(parts[2])
+            p = int(parts[3])
+            salt = base64.b64decode(parts[4].encode("ascii"))
+            expected = base64.b64decode(parts[5].encode("ascii"))
+            derived = hashlib.scrypt(
+                password.encode("utf-8"),
+                salt=salt,
+                n=n,
+                r=r,
+                p=p,
+                dklen=len(expected),
+                maxmem=SCRYPT_MAXMEM,
+            )
+            return hmac.compare_digest(derived, expected)
+        if len(parts) == 4 and parts[0] == "pbkdf2_sha256":
+            iterations = int(parts[1])
+            salt = base64.b64decode(parts[2].encode("ascii"))
+            expected = base64.b64decode(parts[3].encode("ascii"))
+            derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(derived, expected)
+        return False
     except Exception:
         return False
 

@@ -525,6 +525,54 @@ class LabDatabase:
                     """
                 )
 
+            # Repair existing `users` table created by an earlier build whose FK pointed to `roles(role_key)`
+            user_fks = conn.execute("PRAGMA foreign_key_list(users)").fetchall()
+            if any(str(fk["table"]) == "roles" for fk in user_fks):
+                if conn.in_transaction:
+                    conn.execute("COMMIT")
+                conn.execute("PRAGMA foreign_keys = OFF")
+                conn.execute("PRAGMA legacy_alter_table = ON")
+                try:
+                    conn.execute("BEGIN")
+                    conn.execute("ALTER TABLE users RENAME TO users_fk_repair_old")
+                    conn.execute(
+                        """
+                        CREATE TABLE users (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                            full_name TEXT NOT NULL,
+                            role TEXT NOT NULL REFERENCES desktop_roles(role_key),
+                            password_hash TEXT NOT NULL,
+                            is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+                            failed_login_count INTEGER NOT NULL DEFAULT 0,
+                            locked_until TEXT,
+                            last_login_at TEXT,
+                            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                        )
+                        """
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO users (
+                            id, username, full_name, role, password_hash, is_active,
+                            failed_login_count, locked_until, last_login_at, created_at, updated_at
+                        )
+                        SELECT
+                            id, username, full_name, role, password_hash, is_active,
+                            failed_login_count, locked_until, last_login_at, created_at, updated_at
+                        FROM users_fk_repair_old
+                        """
+                    )
+                    conn.execute("DROP TABLE users_fk_repair_old")
+                    conn.execute("COMMIT")
+                except Exception:
+                    conn.execute("ROLLBACK")
+                    raise
+                finally:
+                    conn.execute("PRAGMA legacy_alter_table = OFF")
+                    conn.execute("PRAGMA foreign_keys = ON")
+
             # Seed required categories non-destructively
             for slug, name, short_name, desc, sort_order in INVENTORY_CATEGORIES:
                 conn.execute(

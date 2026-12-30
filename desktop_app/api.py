@@ -103,8 +103,8 @@ class LabInventoryAPI:
             return _err(str(exc), "FORBIDDEN")
         except DatabaseError as exc:
             return _err(str(exc))
-        except Exception:
-            return _err("Unable to complete initial setup.")
+        except Exception as exc:
+            return _err(f"Unable to complete initial setup ({type(exc).__name__}).")
 
     def login(self, username: str, password: str, remember_username: bool = False) -> dict[str, Any]:
         try:
@@ -112,8 +112,8 @@ class LabInventoryAPI:
             return _ok(res, f"Welcome back, {res['user']['full_name']}.")
         except AuthError as exc:
             return _err(str(exc), "AUTH_FAILED")
-        except Exception:
-            return _err("Unable to sign in right now.")
+        except Exception as exc:
+            return _err(f"Unable to sign in right now ({type(exc).__name__}).")
 
     def logout(self, token: str | None = None) -> dict[str, Any]:
         try:

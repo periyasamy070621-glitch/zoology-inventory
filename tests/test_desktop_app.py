@@ -423,6 +423,46 @@ class TestDesktopInventoryApp(unittest.TestCase):
         self.assertTrue(csv_res["ok"])
         self.assertTrue(Path(csv_res["data"]["path"]).exists())
 
+    def test_13_repairs_broken_users_fk_from_earlier_build(self) -> None:
+        broken_db_path = self.data_dir / "broken_fk.db"
+        broken_backups = self.data_dir / "broken_backups"
+        conn = sqlite3.connect(str(broken_db_path))
+        conn.executescript(
+            """
+            CREATE TABLE roles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                description TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                full_name TEXT NOT NULL,
+                role TEXT NOT NULL REFERENCES roles(role_key),
+                password_hash TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                failed_login_count INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT,
+                last_login_at TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+        conn.close()
+
+        repaired_db = LabDatabase(db_path=broken_db_path, backups_dir=broken_backups)
+        try:
+            repaired_api = LabInventoryAPI(repaired_db)
+            res = repaired_api.bootstrap_super_admin("Periyasamy M", "Samy", "pstvk2122", True)
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["data"]["user"]["username"], "Samy")
+            relogin = repaired_api.login("Samy", "pstvk2122", False)
+            self.assertTrue(relogin["ok"], relogin)
+        finally:
+            repaired_db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
