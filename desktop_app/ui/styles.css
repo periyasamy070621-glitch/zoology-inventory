@@ -935,6 +935,13 @@ tbody tr:hover { background: var(--surface-alt); }
   padding-right: 38px;
 }
 
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .pw-toggle {
   position: absolute;
   right: 6px;
