@@ -3,6 +3,7 @@ build/
 dist/
 dist-server/
 release/
+staging/
 data/
 coverage/
 .DS_Store

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, AlertTriangle, CheckCircle2, Info, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle2, Info, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
 
 export function Modal({
   open,
@@ -19,7 +19,7 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -222,3 +222,34 @@ export function formatDate(value: string | null | undefined): string {
 export const inputCls =
   'w-full px-3 py-2 text-sm text-slate-800 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D5EA8]/30 focus:border-[#1D5EA8]';
 export const labelCls = 'block text-xs font-semibold text-slate-700 mb-1';
+
+export function OptionalFieldsSection({
+  open,
+  onToggle,
+  label = 'More details (optional)',
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border border-slate-200 rounded-md bg-slate-50/60 overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-[#0F294A] hover:bg-slate-100/80 cursor-pointer"
+      >
+        <span>{open ? `Hide ${label.toLowerCase()}` : `+ ${label}`}</span>
+        <ChevronDown className={`w-4 h-4 text-slate-500 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200 bg-white space-y-4">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}

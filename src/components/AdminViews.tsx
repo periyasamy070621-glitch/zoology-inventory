@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Download, Upload, DatabaseBackup, RotateCcw, Plus, Shield, KeyRound, FileSpreadsheet } from 'lucide-react';
 import { apiFetch, downloadFile } from '../api';
 import type { AuthUser } from '../types';
-import { Modal, ConfirmDialog, StatusText, formatDate, inputCls, labelCls } from './SharedUI';
+import { Modal, ConfirmDialog, StatusText, OptionalFieldsSection, formatDate, inputCls, labelCls } from './SharedUI';
 
 // ==================== CSV / XLSX IMPORT ====================
 export function ImportView({
@@ -333,6 +333,7 @@ export function StaffView({
   const [staff, setStaff] = useState<AuthUser[]>([]);
   const [logs, setLogs] = useState<Array<{ id: number; username: string; action: string; module: string; entity_ref: string | null; details: string | null; created_at: string }>>([]);
   const [open, setOpen] = useState(false);
+  const [showMoreStaff, setShowMoreStaff] = useState(false);
   const [form, setForm] = useState({ full_name: '', username: '', email: '', phone: '', staff_code: '', password: '', role: 'Staff' });
 
   const loadData = useCallback(async () => {
@@ -385,7 +386,7 @@ export function StaffView({
           <h1 className="text-2xl font-bold text-[#0F294A]">Staff Management</h1>
           <p className="text-sm text-slate-500 mt-1">Manage Zoology Department staff accounts, roles, account status, and audit activity logs.</p>
         </div>
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#1D5EA8] rounded-md cursor-pointer">
+        <button type="button" onClick={() => { setShowMoreStaff(false); setOpen(true); }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#1D5EA8] rounded-md cursor-pointer">
           <Plus className="w-4 h-4" />
           Add Staff Account
         </button>
@@ -440,10 +441,10 @@ export function StaffView({
         </div>
       </div>
 
-      <Modal open={open} title="Add Staff Account" onClose={() => setOpen(false)} maxWidth="max-w-lg">
+      <Modal open={open} title="Add Staff Account" onClose={() => setOpen(false)} maxWidth="max-w-md">
         <form onSubmit={handleCreate} className="space-y-4">
           <div><label className={labelCls}>Full Name *</label><input required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className={inputCls} /></div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3.5">
             <div><label className={labelCls}>Username *</label><input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className={inputCls} /></div>
             <div>
               <label className={labelCls}>Role</label>
@@ -452,11 +453,15 @@ export function StaffView({
                 <option value="Administrator">Administrator</option>
               </select>
             </div>
-            <div><label className={labelCls}>Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} /></div>
-            <div><label className={labelCls}>Staff Code</label><input value={form.staff_code} onChange={(e) => setForm({ ...form, staff_code: e.target.value })} className={inputCls} /></div>
           </div>
           <div><label className={labelCls}>Temporary Password (min 6 chars) *</label><input type="password" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputCls} /></div>
-          <div className="flex justify-end gap-2">
+          <OptionalFieldsSection open={showMoreStaff} onToggle={() => setShowMoreStaff((prev) => !prev)} label="More details (optional)">
+            <div className="grid grid-cols-2 gap-3.5">
+              <div><label className={labelCls}>Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} /></div>
+              <div><label className={labelCls}>Staff Code</label><input value={form.staff_code} onChange={(e) => setForm({ ...form, staff_code: e.target.value })} className={inputCls} /></div>
+            </div>
+          </OptionalFieldsSection>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
             <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md cursor-pointer">Cancel</button>
             <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-[#1D5EA8] rounded-md cursor-pointer">Create Account</button>
           </div>

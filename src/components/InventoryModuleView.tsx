@@ -16,6 +16,7 @@ import {
   StatusText,
   EmptyState,
   Pagination,
+  OptionalFieldsSection,
   formatCurrency,
   formatDate,
   inputCls,
@@ -101,6 +102,7 @@ export function InventoryModuleView({
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [showMoreFields, setShowMoreFields] = useState(false);
 
   // Archive confirm
   const [archiveTarget, setArchiveTarget] = useState<InventoryItem | null>(null);
@@ -194,6 +196,7 @@ export function InventoryModuleView({
       min_stock_level: '0',
       purchase_cost: '0',
     });
+    setShowMoreFields(false);
     setFormOpen(true);
   };
 
@@ -259,6 +262,7 @@ export function InventoryModuleView({
       material_size: it.material_size || '',
       material_composition: it.material_composition || '',
     });
+    setShowMoreFields(false);
     setFormOpen(true);
   };
 
@@ -671,28 +675,18 @@ export function InventoryModuleView({
         )}
       </div>
 
-      {/* Add / Edit Item Modal */}
+      {/* Add / Edit Item Modal — Essential fields upfront, extra metadata collapsible */}
       <Modal
         open={formOpen}
         title={editingItem ? `Edit ${editingItem.name}` : meta.addLabel}
-        subtitle={`Department of Zoology · ${meta.title}`}
+        subtitle={`Quick entry · ${meta.title}`}
         onClose={() => setFormOpen(false)}
-        maxWidth="max-w-4xl"
+        maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleSave} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Item ID (auto if blank)</label>
-              <input
-                type="text"
-                disabled={Boolean(editingItem)}
-                value={formData.item_code || ''}
-                onChange={(e) => setField('item_code', e.target.value)}
-                placeholder="Auto-generated"
-                className={`${inputCls} font-mono-num disabled:bg-slate-50`}
-              />
-            </div>
-            <div className="sm:col-span-2">
+        <form onSubmit={handleSave} className="space-y-4">
+          {/* Core essential fields */}
+          <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">
+            <div className={editingItem ? 'sm:col-span-4' : 'sm:col-span-6'}>
               <label className={labelCls}>
                 {categorySlug === 'charts' ? 'Title *' : categorySlug === 'specimens' ? 'Specimen Name *' : categorySlug === 'slides' ? 'Slide Name *' : 'Item Name *'}
               </label>
@@ -705,24 +699,10 @@ export function InventoryModuleView({
                 className={inputCls}
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Sub-Category / Type</label>
-              <input
-                type="text"
-                value={formData.sub_category || ''}
-                onChange={(e) => setField('sub_category', e.target.value)}
-                placeholder={categorySlug === 'others' ? 'Custom category' : 'e.g., Compound Microscope / Reagent'}
-                className={inputCls}
-              />
-            </div>
             {!editingItem && (
-              <div>
-                <label className={labelCls}>
-                  {categorySlug === 'equipment' && formData.tracking_mode === 'asset' ? 'Initial Qty (add assets in details)' : 'Initial Quantity'}
-                </label>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Initial Quantity</label>
                 <input
                   type="number"
                   min="0"
@@ -733,7 +713,8 @@ export function InventoryModuleView({
                 />
               </div>
             )}
-            <div>
+
+            <div className="sm:col-span-2">
               <label className={labelCls}>Unit</label>
               <input
                 type="text"
@@ -743,8 +724,9 @@ export function InventoryModuleView({
                 className={inputCls}
               />
             </div>
-            <div>
-              <label className={labelCls}>Min Stock Alert Level</label>
+
+            <div className="sm:col-span-2">
+              <label className={labelCls}>Min Stock Alert</label>
               <input
                 type="number"
                 min="0"
@@ -754,7 +736,8 @@ export function InventoryModuleView({
                 className={`${inputCls} font-mono-num`}
               />
             </div>
-            <div>
+
+            <div className="sm:col-span-3">
               <label className={labelCls}>Storage Location</label>
               <input
                 type="text"
@@ -764,7 +747,8 @@ export function InventoryModuleView({
                 className={inputCls}
               />
             </div>
-            <div>
+
+            <div className="sm:col-span-3">
               <label className={labelCls}>Condition</label>
               <select value={formData.condition_status || 'Good'} onChange={(e) => setField('condition_status', e.target.value)} className={inputCls}>
                 <option value="Good">Good</option>
@@ -775,9 +759,9 @@ export function InventoryModuleView({
             </div>
           </div>
 
-          {/* Equipment-specific fields */}
+          {/* 1-2 essential category-specific fields */}
           {categorySlug === 'equipment' && (
-            <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className={labelCls}>Tracking Method</label>
                 <select
@@ -787,137 +771,80 @@ export function InventoryModuleView({
                   className={inputCls}
                 >
                   <option value="quantity">Quantity-based (e.g., 20 kits)</option>
-                  <option value="asset">Individual Asset IDs (MIC-001, MIC-002)</option>
+                  <option value="asset">Individual Asset IDs (MIC-001)</option>
                 </select>
               </div>
               <div>
                 <label className={labelCls}>Brand</label>
-                <input type="text" value={formData.brand || ''} onChange={(e) => setField('brand', e.target.value)} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Model Number</label>
-                <input type="text" value={formData.model_number || ''} onChange={(e) => setField('model_number', e.target.value)} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Serial Number</label>
-                <input type="text" value={formData.serial_number || ''} onChange={(e) => setField('serial_number', e.target.value)} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Warranty Details</label>
-                <input type="text" value={formData.warranty_details || ''} onChange={(e) => setField('warranty_details', e.target.value)} className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Calibration Status</label>
-                <select value={formData.calibration_status || 'Not Required'} onChange={(e) => setField('calibration_status', e.target.value)} className={inputCls}>
-                  <option value="Not Required">Not Required</option>
-                  <option value="Calibrated">Calibrated</option>
-                  <option value="Due Soon">Due Soon</option>
-                  <option value="Overdue">Overdue</option>
-                </select>
+                <input type="text" value={formData.brand || ''} onChange={(e) => setField('brand', e.target.value)} placeholder="Optional" className={inputCls} />
               </div>
             </div>
           )}
 
-          {/* Chemical-specific fields */}
           {categorySlug === 'chemicals' && (
-            <div className="pt-4 border-t border-slate-200 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className={labelCls}>Chemical Formula</label>
-                  <input type="text" value={formData.chemical_formula || ''} onChange={(e) => setField('chemical_formula', e.target.value)} placeholder="e.g., CH2O / C2H5OH" className={inputCls} />
-                </div>
-                <div>
-                  <label className={labelCls}>CAS Number (Optional)</label>
-                  <input type="text" value={formData.cas_number || ''} onChange={(e) => setField('cas_number', e.target.value)} className={inputCls} />
-                </div>
-                <div>
-                  <label className={labelCls}>Hazard Classification</label>
-                  <input type="text" value={formData.hazard_classification || ''} onChange={(e) => setField('hazard_classification', e.target.value)} placeholder="Corrosive / Flammable / Non-hazardous" className={inputCls} />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className={labelCls}>Safety Precautions</label>
-                  <input type="text" value={formData.safety_precautions || ''} onChange={(e) => setField('safety_precautions', e.target.value)} className={inputCls} />
-                </div>
-                <div>
-                  <label className={labelCls}>SDS Document Reference</label>
-                  <input type="text" value={formData.sds_reference || ''} onChange={(e) => setField('sds_reference', e.target.value)} className={inputCls} />
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className={labelCls}>Chemical Formula</label>
+                <input type="text" value={formData.chemical_formula || ''} onChange={(e) => setField('chemical_formula', e.target.value)} placeholder="e.g., CH2O" className={inputCls} />
               </div>
               {!editingItem && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-md border border-slate-200">
+                <>
                   <div>
-                    <label className={labelCls}>Initial Batch Number</label>
-                    <input type="text" value={formData.batch_number || ''} onChange={(e) => setField('batch_number', e.target.value)} placeholder="e.g., B2026-01" className={inputCls} />
+                    <label className={labelCls}>Batch Number</label>
+                    <input type="text" value={formData.batch_number || ''} onChange={(e) => setField('batch_number', e.target.value)} placeholder="e.g., B2026-01" className={`${inputCls} font-mono-num`} />
                   </div>
                   <div>
-                    <label className={labelCls}>Manufacturer</label>
-                    <input type="text" value={formData.manufacturer || ''} onChange={(e) => setField('manufacturer', e.target.value)} className={inputCls} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Batch Expiry Date</label>
+                    <label className={labelCls}>Expiry Date</label>
                     <input type="date" value={formData.expiry_date || ''} onChange={(e) => setField('expiry_date', e.target.value)} className={inputCls} />
                   </div>
-                </div>
+                </>
               )}
             </div>
           )}
 
-          {/* Glassware capacity */}
           {categorySlug === 'glassware' && (
-            <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className={labelCls}>Capacity</label>
-                <input type="text" value={formData.capacity || ''} onChange={(e) => setField('capacity', e.target.value)} placeholder="e.g., 250 mL / 500 mL" className={inputCls} />
+                <input type="text" value={formData.capacity || ''} onChange={(e) => setField('capacity', e.target.value)} placeholder="e.g., 250 mL" className={inputCls} />
               </div>
               {editingItem && (
                 <div>
                   <label className={labelCls}>Damaged Quantity</label>
-                  <input type="number" min="0" value={formData.damaged_quantity || '0'} onChange={(e) => setField('damaged_quantity', e.target.value)} className={inputCls} />
+                  <input type="number" min="0" value={formData.damaged_quantity || '0'} onChange={(e) => setField('damaged_quantity', e.target.value)} className={`${inputCls} font-mono-num`} />
                 </div>
               )}
             </div>
           )}
 
-          {/* Specimens taxonomy */}
           {categorySlug === 'specimens' && (
-            <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><label className={labelCls}>Common Name</label><input type="text" value={formData.common_name || ''} onChange={(e) => setField('common_name', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Scientific Name</label><input type="text" value={formData.scientific_name || ''} onChange={(e) => setField('scientific_name', e.target.value)} className={`${inputCls} italic`} /></div>
-              <div><label className={labelCls}>Kingdom</label><input type="text" value={formData.kingdom || ''} onChange={(e) => setField('kingdom', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Phylum</label><input type="text" value={formData.phylum || ''} onChange={(e) => setField('phylum', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Class</label><input type="text" value={formData.tax_class || ''} onChange={(e) => setField('tax_class', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Order</label><input type="text" value={formData.tax_order || ''} onChange={(e) => setField('tax_order', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Family</label><input type="text" value={formData.family || ''} onChange={(e) => setField('family', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Genus</label><input type="text" value={formData.genus || ''} onChange={(e) => setField('genus', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Species</label><input type="text" value={formData.species || ''} onChange={(e) => setField('species', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Preservation Method</label><input type="text" value={formData.preservation_method || ''} onChange={(e) => setField('preservation_method', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Preservative Used</label><input type="text" value={formData.preservative_used || ''} onChange={(e) => setField('preservative_used', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Container Number</label><input type="text" value={formData.container_number || ''} onChange={(e) => setField('container_number', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Collection Source</label><input type="text" value={formData.collection_source || ''} onChange={(e) => setField('collection_source', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Collection Date</label><input type="date" value={formData.collection_date || ''} onChange={(e) => setField('collection_date', e.target.value)} className={inputCls} /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className={labelCls}>Scientific Name</label>
+                <input type="text" value={formData.scientific_name || ''} onChange={(e) => setField('scientific_name', e.target.value)} placeholder="Optional" className={`${inputCls} italic`} />
+              </div>
+              <div>
+                <label className={labelCls}>Preservation Method</label>
+                <input type="text" value={formData.preservation_method || ''} onChange={(e) => setField('preservation_method', e.target.value)} placeholder="e.g., Wet / Dry / Formalin" className={inputCls} />
+              </div>
             </div>
           )}
 
-          {/* Prepared Slides */}
           {categorySlug === 'slides' && (
-            <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><label className={labelCls}>Specimen Name</label><input type="text" value={formData.specimen_name || ''} onChange={(e) => setField('specimen_name', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Scientific Name</label><input type="text" value={formData.scientific_name || ''} onChange={(e) => setField('scientific_name', e.target.value)} className={`${inputCls} italic`} /></div>
-              <div><label className={labelCls}>Slide Type</label><input type="text" value={formData.slide_type || ''} onChange={(e) => setField('slide_type', e.target.value)} placeholder="Whole Mount / T.S. / L.S." className={inputCls} /></div>
-              <div><label className={labelCls}>Preparation Method</label><input type="text" value={formData.preparation_method || ''} onChange={(e) => setField('preparation_method', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Staining Method</label><input type="text" value={formData.staining_method || ''} onChange={(e) => setField('staining_method', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Tissue or Organ</label><input type="text" value={formData.tissue_or_organ || ''} onChange={(e) => setField('tissue_or_organ', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Slide Box Number</label><input type="text" value={formData.slide_box_number || ''} onChange={(e) => setField('slide_box_number', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Shelf Number</label><input type="text" value={formData.shelf_number || ''} onChange={(e) => setField('shelf_number', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Preparation Date</label><input type="date" value={formData.preparation_date || ''} onChange={(e) => setField('preparation_date', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Prepared By</label><input type="text" value={formData.prepared_by || ''} onChange={(e) => setField('prepared_by', e.target.value)} className={inputCls} /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className={labelCls}>Scientific Name</label>
+                <input type="text" value={formData.scientific_name || ''} onChange={(e) => setField('scientific_name', e.target.value)} placeholder="Optional" className={`${inputCls} italic`} />
+              </div>
+              <div>
+                <label className={labelCls}>Slide Box Number</label>
+                <input type="text" value={formData.slide_box_number || ''} onChange={(e) => setField('slide_box_number', e.target.value)} placeholder="e.g., Box 04" className={inputCls} />
+              </div>
             </div>
           )}
 
-          {/* Educational Charts & Models */}
           {categorySlug === 'charts' && (
-            <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><label className={labelCls}>Subject</label><input type="text" value={formData.subject || ''} onChange={(e) => setField('subject', e.target.value)} className={inputCls} /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className={labelCls}>Chart or Model Type</label>
                 <select value={formData.material_type || 'Wall Chart'} onChange={(e) => setField('material_type', e.target.value)} className={inputCls}>
@@ -927,65 +854,163 @@ export function InventoryModuleView({
                   <option value="Display Panel">Display Panel</option>
                 </select>
               </div>
-              <div><label className={labelCls}>Topic</label><input type="text" value={formData.topic || ''} onChange={(e) => setField('topic', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Size / Dimensions</label><input type="text" value={formData.material_size || ''} onChange={(e) => setField('material_size', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>Material</label><input type="text" value={formData.material_composition || ''} onChange={(e) => setField('material_composition', e.target.value)} placeholder="Laminated / Fibreglass / PVC" className={inputCls} /></div>
-            </div>
-          )}
-
-          {/* Procurement & optional photo */}
-          <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Supplier</label>
-              <select value={formData.supplier_id || ''} onChange={(e) => setField('supplier_id', e.target.value)} className={inputCls}>
-                <option value="">— Select Supplier —</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Purchase Date</label>
-              <input type="date" value={formData.purchase_date || ''} onChange={(e) => setField('purchase_date', e.target.value)} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Purchase Cost (INR)</label>
-              <input type="number" min="0" step="0.01" value={formData.purchase_cost || '0'} onChange={(e) => setField('purchase_cost', e.target.value)} className={`${inputCls} font-mono-num`} />
-            </div>
-          </div>
-
-          {(categorySlug === 'equipment' || categorySlug === 'specimens') && (
-            <div>
-              <label className={labelCls}>Photograph (Optional · JPG/PNG/WebP max 3 MB)</label>
-              <div className="flex items-center gap-3">
-                <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploadingPhoto ? 'Uploading...' : 'Choose Photograph'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handlePhotoUpload(f);
-                    }}
-                  />
-                </label>
-                {formData.photo_url && <span className="text-xs text-emerald-700 font-medium">Photo attached</span>}
+              <div>
+                <label className={labelCls}>Subject</label>
+                <input type="text" value={formData.subject || ''} onChange={(e) => setField('subject', e.target.value)} placeholder="e.g., Anatomy / Ecology" className={inputCls} />
               </div>
             </div>
           )}
 
-          <div>
-            <label className={labelCls}>Description / Notes</label>
-            <textarea
-              rows={2}
-              value={formData.description || ''}
-              onChange={(e) => setField('description', e.target.value)}
-              className={inputCls}
-              placeholder="Additional notes, laboratory placement, or handling instructions"
-            />
-          </div>
+          {/* Collapsible optional metadata */}
+          <OptionalFieldsSection
+            open={showMoreFields}
+            onToggle={() => setShowMoreFields((prev) => !prev)}
+            label="More details (optional)"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className={labelCls}>Item ID (auto if blank)</label>
+                <input
+                  type="text"
+                  disabled={Boolean(editingItem)}
+                  value={formData.item_code || ''}
+                  onChange={(e) => setField('item_code', e.target.value)}
+                  placeholder="Auto-generated"
+                  className={`${inputCls} font-mono-num disabled:bg-slate-50`}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Sub-Category / Type</label>
+                <input
+                  type="text"
+                  value={formData.sub_category || ''}
+                  onChange={(e) => setField('sub_category', e.target.value)}
+                  placeholder={categorySlug === 'others' ? 'Custom category' : 'Optional sub-type'}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            {categorySlug === 'equipment' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-slate-100">
+                <div><label className={labelCls}>Model Number</label><input type="text" value={formData.model_number || ''} onChange={(e) => setField('model_number', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Serial Number</label><input type="text" value={formData.serial_number || ''} onChange={(e) => setField('serial_number', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Warranty Details</label><input type="text" value={formData.warranty_details || ''} onChange={(e) => setField('warranty_details', e.target.value)} className={inputCls} /></div>
+                <div>
+                  <label className={labelCls}>Calibration Status</label>
+                  <select value={formData.calibration_status || 'Not Required'} onChange={(e) => setField('calibration_status', e.target.value)} className={inputCls}>
+                    <option value="Not Required">Not Required</option>
+                    <option value="Calibrated">Calibrated</option>
+                    <option value="Due Soon">Due Soon</option>
+                    <option value="Overdue">Overdue</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {categorySlug === 'chemicals' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-slate-100">
+                <div><label className={labelCls}>CAS Number</label><input type="text" value={formData.cas_number || ''} onChange={(e) => setField('cas_number', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Hazard Classification</label><input type="text" value={formData.hazard_classification || ''} onChange={(e) => setField('hazard_classification', e.target.value)} placeholder="Corrosive / Flammable" className={inputCls} /></div>
+                <div><label className={labelCls}>Safety Precautions</label><input type="text" value={formData.safety_precautions || ''} onChange={(e) => setField('safety_precautions', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>SDS Reference</label><input type="text" value={formData.sds_reference || ''} onChange={(e) => setField('sds_reference', e.target.value)} className={inputCls} /></div>
+                {!editingItem && (
+                  <div className="sm:col-span-2"><label className={labelCls}>Manufacturer</label><input type="text" value={formData.manufacturer || ''} onChange={(e) => setField('manufacturer', e.target.value)} className={inputCls} /></div>
+                )}
+              </div>
+            )}
+
+            {categorySlug === 'specimens' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-3 border-t border-slate-100">
+                <div><label className={labelCls}>Common Name</label><input type="text" value={formData.common_name || ''} onChange={(e) => setField('common_name', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Phylum</label><input type="text" value={formData.phylum || ''} onChange={(e) => setField('phylum', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Class</label><input type="text" value={formData.tax_class || ''} onChange={(e) => setField('tax_class', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Order</label><input type="text" value={formData.tax_order || ''} onChange={(e) => setField('tax_order', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Family</label><input type="text" value={formData.family || ''} onChange={(e) => setField('family', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Container No.</label><input type="text" value={formData.container_number || ''} onChange={(e) => setField('container_number', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Preservative</label><input type="text" value={formData.preservative_used || ''} onChange={(e) => setField('preservative_used', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Collection Source</label><input type="text" value={formData.collection_source || ''} onChange={(e) => setField('collection_source', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Collection Date</label><input type="date" value={formData.collection_date || ''} onChange={(e) => setField('collection_date', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Kingdom</label><input type="text" value={formData.kingdom || ''} onChange={(e) => setField('kingdom', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Genus</label><input type="text" value={formData.genus || ''} onChange={(e) => setField('genus', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Species</label><input type="text" value={formData.species || ''} onChange={(e) => setField('species', e.target.value)} className={inputCls} /></div>
+              </div>
+            )}
+
+            {categorySlug === 'slides' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-slate-100">
+                <div><label className={labelCls}>Specimen Name</label><input type="text" value={formData.specimen_name || ''} onChange={(e) => setField('specimen_name', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Slide Type</label><input type="text" value={formData.slide_type || ''} onChange={(e) => setField('slide_type', e.target.value)} placeholder="Whole Mount / T.S. / L.S." className={inputCls} /></div>
+                <div><label className={labelCls}>Preparation Method</label><input type="text" value={formData.preparation_method || ''} onChange={(e) => setField('preparation_method', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Staining Method</label><input type="text" value={formData.staining_method || ''} onChange={(e) => setField('staining_method', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Tissue or Organ</label><input type="text" value={formData.tissue_or_organ || ''} onChange={(e) => setField('tissue_or_organ', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Shelf Number</label><input type="text" value={formData.shelf_number || ''} onChange={(e) => setField('shelf_number', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Preparation Date</label><input type="date" value={formData.preparation_date || ''} onChange={(e) => setField('preparation_date', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Prepared By</label><input type="text" value={formData.prepared_by || ''} onChange={(e) => setField('prepared_by', e.target.value)} className={inputCls} /></div>
+              </div>
+            )}
+
+            {categorySlug === 'charts' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-3 border-t border-slate-100">
+                <div><label className={labelCls}>Topic</label><input type="text" value={formData.topic || ''} onChange={(e) => setField('topic', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Size / Dimensions</label><input type="text" value={formData.material_size || ''} onChange={(e) => setField('material_size', e.target.value)} className={inputCls} /></div>
+                <div><label className={labelCls}>Material</label><input type="text" value={formData.material_composition || ''} onChange={(e) => setField('material_composition', e.target.value)} placeholder="Laminated / PVC" className={inputCls} /></div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-3 border-t border-slate-100">
+              <div>
+                <label className={labelCls}>Supplier</label>
+                <select value={formData.supplier_id || ''} onChange={(e) => setField('supplier_id', e.target.value)} className={inputCls}>
+                  <option value="">— Select —</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Purchase Date</label>
+                <input type="date" value={formData.purchase_date || ''} onChange={(e) => setField('purchase_date', e.target.value)} className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Cost (INR)</label>
+                <input type="number" min="0" step="0.01" value={formData.purchase_cost || '0'} onChange={(e) => setField('purchase_cost', e.target.value)} className={`${inputCls} font-mono-num`} />
+              </div>
+            </div>
+
+            {(categorySlug === 'equipment' || categorySlug === 'specimens') && (
+              <div>
+                <label className={labelCls}>Photograph (JPG/PNG/WebP max 3 MB)</label>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingPhoto ? 'Uploading...' : 'Choose Photograph'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handlePhotoUpload(f);
+                      }}
+                    />
+                  </label>
+                  {formData.photo_url && <span className="text-xs text-emerald-700 font-medium">Photo attached</span>}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className={labelCls}>Notes / Description</label>
+              <textarea
+                rows={2}
+                value={formData.description || ''}
+                onChange={(e) => setField('description', e.target.value)}
+                className={inputCls}
+                placeholder="Optional handling or placement notes"
+              />
+            </div>
+          </OptionalFieldsSection>
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
             <button type="button" onClick={() => setFormOpen(false)} className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">

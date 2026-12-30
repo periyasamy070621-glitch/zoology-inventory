@@ -16,6 +16,7 @@ import {
   ConfirmDialog,
   StatusText,
   EmptyState,
+  OptionalFieldsSection,
   formatCurrency,
   formatDate,
   inputCls,
@@ -49,6 +50,7 @@ export function StockInView({
   const [totalCost, setTotalCost] = useState('0');
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showMoreIn, setShowMoreIn] = useState(false);
 
   const selectedItem = items.find((i) => String(i.id) === itemId);
 
@@ -132,7 +134,7 @@ export function StockInView({
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <h2 className="text-sm font-semibold text-[#0F294A]">Record New Stock Receipt</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div className="sm:col-span-2">
             <label className={labelCls}>Inventory Item *</label>
             <select required value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputCls}>
@@ -145,17 +147,12 @@ export function StockInView({
             </select>
           </div>
           <div>
-            <label className={labelCls}>Quantity Received {selectedItem ? `(${selectedItem.unit})` : ''} *</label>
+            <label className={labelCls}>Quantity {selectedItem ? `(${selectedItem.unit})` : ''} *</label>
             <input type="number" step="any" min="0.01" required value={qty} onChange={(e) => setQty(e.target.value)} className={`${inputCls} font-mono-num`} />
           </div>
           <div>
-            <label className={labelCls}>Supplier</label>
-            <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={inputCls}>
-              <option value="">— Direct / Unknown —</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+            <label className={labelCls}>Received Date *</label>
+            <input type="date" required value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} className={inputCls} />
           </div>
 
           {selectedItem?.category_slug === 'chemicals' && (
@@ -183,13 +180,26 @@ export function StockInView({
               )}
             </>
           )}
-
-          <div><label className={labelCls}>Invoice Number</label><input type="text" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} className={inputCls} /></div>
-          <div><label className={labelCls}>Purchase Cost (INR)</label><input type="number" step="0.01" min="0" value={totalCost} onChange={(e) => setTotalCost(e.target.value)} className={`${inputCls} font-mono-num`} /></div>
-          <div><label className={labelCls}>Purchase Date</label><input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className={inputCls} /></div>
-          <div><label className={labelCls}>Received Date *</label><input type="date" required value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} className={inputCls} /></div>
-          <div className="sm:col-span-2 lg:col-span-4"><label className={labelCls}>Remarks</label><input type="text" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Receipt condition or delivery reference" className={inputCls} /></div>
         </div>
+
+        <OptionalFieldsSection open={showMoreIn} onToggle={() => setShowMoreIn((prev) => !prev)} label="Purchase details (optional)">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div>
+              <label className={labelCls}>Supplier</label>
+              <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={inputCls}>
+                <option value="">— Select —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+            <div><label className={labelCls}>Invoice Number</label><input type="text" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} className={inputCls} /></div>
+            <div><label className={labelCls}>Cost (INR)</label><input type="number" step="0.01" min="0" value={totalCost} onChange={(e) => setTotalCost(e.target.value)} className={`${inputCls} font-mono-num`} /></div>
+            <div><label className={labelCls}>Purchase Date</label><input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className={inputCls} /></div>
+            <div className="sm:col-span-2 lg:col-span-4"><label className={labelCls}>Remarks</label><input type="text" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional delivery note" className={inputCls} /></div>
+          </div>
+        </OptionalFieldsSection>
+
         <div className="flex justify-end">
           <button type="submit" disabled={saving} className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-[#1D5EA8] hover:bg-[#174C89] rounded-md cursor-pointer disabled:opacity-60">
             <Plus className="w-4 h-4" />
@@ -482,6 +492,7 @@ export function IssueReturnView({
   const [lineAssetId, setLineAssetId] = useState('');
   const [availableAssets, setAvailableAssets] = useState<EquipmentAsset[]>([]);
   const [saving, setSaving] = useState(false);
+  const [showMoreIssue, setShowMoreIssue] = useState(false);
 
   // Return modal state
   const [returnTarget, setReturnTarget] = useState<{ issue: IssueRecord; line: IssueLine } | null>(null);
@@ -595,7 +606,7 @@ export function IssueReturnView({
         </div>
         <button
           type="button"
-          onClick={() => setIssueOpen(true)}
+          onClick={() => { setShowMoreIssue(false); setIssueOpen(true); }}
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#1D5EA8] hover:bg-[#174C89] rounded-md cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -698,9 +709,9 @@ export function IssueReturnView({
       </div>
 
       {/* New Issue Modal */}
-      <Modal open={issueOpen} title="Issue Laboratory Item" onClose={() => setIssueOpen(false)} maxWidth="max-w-2xl">
+      <Modal open={issueOpen} title="Issue Laboratory Item" onClose={() => setIssueOpen(false)} maxWidth="max-w-xl">
         <form onSubmit={handleIssueSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div>
               <label className={labelCls}>Borrower Type</label>
               <select value={personType} onChange={(e) => setPersonType(e.target.value as 'Student' | 'Staff')} className={inputCls}>
@@ -708,18 +719,10 @@ export function IssueReturnView({
                 <option value="Staff">Staff</option>
               </select>
             </div>
-            <div><label className={labelCls}>Borrower Name *</label><input required value={personName} onChange={(e) => setPersonName(e.target.value)} className={inputCls} /></div>
-            {personType === 'Student' ? (
-              <>
-                <div><label className={labelCls}>Register Number</label><input value={regNo} onChange={(e) => setRegNo(e.target.value)} className={inputCls} /></div>
-                <div><label className={labelCls}>Class &amp; Year</label><input value={classYear} onChange={(e) => setClassYear(e.target.value)} placeholder="e.g., B.Sc Zoology II Year" className={inputCls} /></div>
-              </>
-            ) : (
-              <div><label className={labelCls}>Staff ID</label><input value={staffIdCode} onChange={(e) => setStaffIdCode(e.target.value)} className={inputCls} /></div>
-            )}
-            <div><label className={labelCls}>Expected Return Date *</label><input type="date" required value={expectedReturnDate} onChange={(e) => setExpectedReturnDate(e.target.value)} className={inputCls} /></div>
+            <div className="sm:col-span-2"><label className={labelCls}>Borrower Name *</label><input required value={personName} onChange={(e) => setPersonName(e.target.value)} className={inputCls} /></div>
           </div>
-          <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="sm:col-span-2">
               <label className={labelCls}>Item to Issue *</label>
               <select required value={lineItemId} onChange={(e) => setLineItemId(e.target.value)} className={inputCls}>
@@ -731,7 +734,7 @@ export function IssueReturnView({
             </div>
             {selectedIssueItem?.tracking_mode === 'asset' ? (
               <div>
-                <label className={labelCls}>Select Asset ID *</label>
+                <label className={labelCls}>Asset ID *</label>
                 <select required value={lineAssetId} onChange={(e) => setLineAssetId(e.target.value)} className={inputCls}>
                   <option value="">— Asset —</option>
                   {availableAssets.map((a) => (
@@ -741,13 +744,35 @@ export function IssueReturnView({
               </div>
             ) : (
               <div>
-                <label className={labelCls}>Quantity Issued *</label>
+                <label className={labelCls}>Quantity *</label>
                 <input type="number" step="any" min="0.01" required value={lineQty} onChange={(e) => setLineQty(e.target.value)} className={`${inputCls} font-mono-num`} />
               </div>
             )}
           </div>
-          <div><label className={labelCls}>Purpose</label><input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="Practical lab / research / demonstration" className={inputCls} /></div>
-          <div className="flex justify-end gap-2 pt-2">
+
+          <div className="max-w-xs">
+            <label className={labelCls}>Expected Return Date *</label>
+            <input type="date" required value={expectedReturnDate} onChange={(e) => setExpectedReturnDate(e.target.value)} className={inputCls} />
+          </div>
+
+          <OptionalFieldsSection open={showMoreIssue} onToggle={() => setShowMoreIssue((prev) => !prev)} label="Borrower & purpose details (optional)">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {personType === 'Student' ? (
+                <>
+                  <div><label className={labelCls}>Register Number</label><input value={regNo} onChange={(e) => setRegNo(e.target.value)} className={inputCls} /></div>
+                  <div><label className={labelCls}>Class &amp; Year</label><input value={classYear} onChange={(e) => setClassYear(e.target.value)} placeholder="e.g., B.Sc Zoology II" className={inputCls} /></div>
+                </>
+              ) : (
+                <div><label className={labelCls}>Staff ID</label><input value={staffIdCode} onChange={(e) => setStaffIdCode(e.target.value)} className={inputCls} /></div>
+              )}
+              <div className={personType === 'Student' ? 'sm:col-span-2' : ''}>
+                <label className={labelCls}>Purpose</label>
+                <input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="Practical lab / demo" className={inputCls} />
+              </div>
+            </div>
+          </OptionalFieldsSection>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
             <button type="button" onClick={() => setIssueOpen(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md cursor-pointer">Cancel</button>
             <button type="submit" disabled={saving} className="px-5 py-2 text-sm font-semibold text-white bg-[#1D5EA8] rounded-md cursor-pointer">{saving ? 'Issuing...' : 'Issue Item'}</button>
           </div>
@@ -800,6 +825,7 @@ export function SuppliersView({
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [showMoreSupplier, setShowMoreSupplier] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Supplier | null>(null);
   const [detail, setDetail] = useState<{
     supplier: Supplier;
@@ -823,6 +849,7 @@ export function SuppliersView({
   const openAdd = () => {
     setEditing(null);
     setForm({});
+    setShowMoreSupplier(false);
     setFormOpen(true);
   };
 
@@ -838,6 +865,7 @@ export function SuppliersView({
       supplier_category: s.supplier_category || '',
       remarks: s.remarks || '',
     });
+    setShowMoreSupplier(false);
     setFormOpen(true);
   };
 
@@ -926,19 +954,23 @@ export function SuppliersView({
         )}
       </div>
 
-      <Modal open={formOpen} title={editing ? `Edit ${editing.name}` : 'Add Supplier'} onClose={() => setFormOpen(false)} maxWidth="max-w-xl">
+      <Modal open={formOpen} title={editing ? `Edit ${editing.name}` : 'Add Supplier'} onClose={() => setFormOpen(false)} maxWidth="max-w-lg">
         <form onSubmit={handleSave} className="space-y-4">
           <div><label className={labelCls}>Supplier Name *</label><input required value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} /></div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div><label className={labelCls}>Contact Person</label><input value={form.contact_person || ''} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} className={inputCls} /></div>
             <div><label className={labelCls}>Phone</label><input value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} /></div>
-            <div><label className={labelCls}>Email</label><input type="email" value={form.email || ''} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} /></div>
-            <div><label className={labelCls}>GST Number (Optional)</label><input value={form.gst_number || ''} onChange={(e) => setForm({ ...form, gst_number: e.target.value })} className={inputCls} /></div>
           </div>
-          <div><label className={labelCls}>Supplier Category</label><input value={form.supplier_category || ''} onChange={(e) => setForm({ ...form, supplier_category: e.target.value })} placeholder="Chemicals / Equipment / Glassware / Specimens" className={inputCls} /></div>
-          <div><label className={labelCls}>Address</label><textarea rows={2} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputCls} /></div>
-          <div><label className={labelCls}>Remarks</label><input value={form.remarks || ''} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputCls} /></div>
-          <div className="flex justify-end gap-2">
+          <OptionalFieldsSection open={showMoreSupplier} onToggle={() => setShowMoreSupplier((prev) => !prev)} label="More details (optional)">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div><label className={labelCls}>Email</label><input type="email" value={form.email || ''} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} /></div>
+              <div><label className={labelCls}>GST Number</label><input value={form.gst_number || ''} onChange={(e) => setForm({ ...form, gst_number: e.target.value })} className={inputCls} /></div>
+            </div>
+            <div><label className={labelCls}>Category</label><input value={form.supplier_category || ''} onChange={(e) => setForm({ ...form, supplier_category: e.target.value })} placeholder="Chemicals / Equipment / Glassware" className={inputCls} /></div>
+            <div><label className={labelCls}>Address</label><textarea rows={2} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputCls} /></div>
+            <div><label className={labelCls}>Remarks</label><input value={form.remarks || ''} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputCls} /></div>
+          </OptionalFieldsSection>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
             <button type="button" onClick={() => setFormOpen(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md cursor-pointer">Cancel</button>
             <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-[#1D5EA8] rounded-md cursor-pointer">Save Supplier</button>
           </div>

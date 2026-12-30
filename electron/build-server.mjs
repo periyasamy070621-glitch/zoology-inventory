@@ -22,6 +22,7 @@ await esbuild.build({
   define: {
     'process.env.NODE_ENV': '"production"',
   },
+  minify: true,
   sourcemap: false,
   logLevel: 'info',
 });
