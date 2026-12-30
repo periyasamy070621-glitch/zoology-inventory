@@ -7,7 +7,138 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Authentication Gate (Login / First-Run Super Admin Setup) -->
+  <div class="auth-screen" id="auth-screen" aria-live="polite">
+    <div class="auth-layout">
+      <section class="auth-brand-panel" aria-label="Application overview">
+        <div class="auth-logo-row">
+          <div class="auth-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 18h8"/><path d="M3 22h18"/><path d="M14 22a7 7 0 1 0 0-14h-1"/>
+              <path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/>
+              <path d="M12 6V3a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v3"/>
+            </svg>
+          </div>
+          <div>
+            <div class="auth-brand-kicker" id="auth-institution">Government Arts College, Salem – 7</div>
+            <div class="auth-brand-dept" id="auth-department">Department of Zoology</div>
+          </div>
+        </div>
+
+        <h1 class="auth-hero-title">Zoology Laboratory Inventory Management System</h1>
+        <p class="auth-hero-copy">Secure, lightweight offline workspace for managing equipment, chemicals, glassware, specimens, charts, maintenance records, and soft-deleted recovery.</p>
+
+        <div class="auth-feature-list">
+          <div class="auth-feature">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Role-based access with Super Admin &amp; Staff controls</span>
+          </div>
+          <div class="auth-feature">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+            <span>Protected Recycle Bin prevents accidental data loss</span>
+          </div>
+          <div class="auth-feature">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Salted password hashing &amp; automatic lockout protection</span>
+          </div>
+        </div>
+
+        <div class="auth-credit">Developed by <strong>Periyasamy M.</strong> · Computer Science Department</div>
+      </section>
+
+      <section class="auth-form-panel">
+        <div class="auth-card">
+          <div class="auth-card-top">
+            <div class="auth-card-title-wrap">
+              <h2 id="auth-heading">Sign In</h2>
+              <p id="auth-subheading">Enter your authorized laboratory credentials to continue.</p>
+            </div>
+            <button class="icon-btn" id="auth-theme-btn" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">
+              <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+          </div>
+
+          <div class="auth-error hidden" id="auth-error" role="alert"></div>
+
+          <!-- Standard Login Form -->
+          <form id="login-form" class="auth-form" autocomplete="off">
+            <div class="form-field">
+              <label for="login-username">Username</label>
+              <input class="input" id="login-username" name="username" type="text" required placeholder="Enter username" autocomplete="username">
+            </div>
+
+            <div class="form-field">
+              <label for="login-password">Password</label>
+              <div class="password-wrap">
+                <input class="input" id="login-password" name="password" type="password" required placeholder="Enter password" autocomplete="current-password">
+                <button class="pw-toggle" type="button" data-pw-toggle="login-password" aria-label="Show password" title="Show password">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <label class="check-row" for="login-remember">
+              <input type="checkbox" id="login-remember" name="remember_username">
+              <span>Remember username on this device</span>
+            </label>
+
+            <button class="btn-primary auth-submit" id="login-submit-btn" type="submit">
+              <span class="btn-spinner hidden" id="login-spinner" aria-hidden="true"></span>
+              <span id="login-submit-label">Sign In</span>
+            </button>
+          </form>
+
+          <!-- First-Run Super Admin Setup Form -->
+          <form id="setup-form" class="auth-form hidden" autocomplete="off">
+            <div class="auth-notice">
+              No administrator account exists yet. Create the initial <strong>Super Admin</strong> account to secure this installation.
+            </div>
+            <div class="form-field">
+              <label for="setup-fullname">Full name<span class="req">*</span></label>
+              <input class="input" id="setup-fullname" name="full_name" type="text" required placeholder="e.g., Dr. S. Kumar">
+            </div>
+            <div class="form-field">
+              <label for="setup-username">Username<span class="req">*</span></label>
+              <input class="input" id="setup-username" name="username" type="text" required placeholder="e.g., admin" autocomplete="username">
+            </div>
+            <div class="form-field">
+              <label for="setup-password">Password<span class="req">*</span></label>
+              <div class="password-wrap">
+                <input class="input" id="setup-password" name="password" type="password" required minlength="8" placeholder="Min. 8 characters (letters &amp; numbers)" autocomplete="new-password">
+                <button class="pw-toggle" type="button" data-pw-toggle="setup-password" aria-label="Show password" title="Show password">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="setup-confirm">Confirm password<span class="req">*</span></label>
+              <div class="password-wrap">
+                <input class="input" id="setup-confirm" name="confirm_password" type="password" required minlength="8" placeholder="Re-enter password" autocomplete="new-password">
+                <button class="pw-toggle" type="button" data-pw-toggle="setup-confirm" aria-label="Show password" title="Show password">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <button class="btn-primary auth-submit" id="setup-submit-btn" type="submit">
+              <span class="btn-spinner hidden" id="setup-spinner" aria-hidden="true"></span>
+              <span id="setup-submit-label">Create Super Admin Account</span>
+            </button>
+          </form>
+
+          <div class="auth-foot-note">Offline-ready desktop security · No plain-text passwords stored</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Authenticated Application Shell -->
+  <div class="app-shell hidden" id="app-shell">
     <!-- Sidebar Navigation -->
     <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
       <div class="brand">
@@ -56,12 +187,36 @@
           <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
           <span>Maintenance</span>
         </button>
-        <button class="nav-item" data-view="settings" type="button">
+        <button class="nav-item admin-only hidden" data-view="recycle_bin" type="button">
+          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          <span>Recycle Bin</span>
+          <span class="nav-badge hidden" id="recycle-badge">0</span>
+        </button>
+
+        <div class="nav-section-label">Administration</div>
+        <button class="nav-item admin-only hidden" data-view="users" type="button">
+          <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Users &amp; Audit</span>
+        </button>
+        <button class="nav-item" data-view="account" type="button">
+          <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>My Account</span>
+        </button>
+        <button class="nav-item admin-only hidden" data-view="settings" type="button">
           <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>Backup &amp; Settings</span>
         </button>
       </nav>
 
+      <div class="sidebar-user">
+        <div class="sidebar-user-meta">
+          <strong id="sidebar-user-name">User</strong>
+          <span id="sidebar-user-role">Staff</span>
+        </div>
+        <button class="sidebar-logout-btn" id="sidebar-logout-btn" type="button" title="Sign out">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
       <div class="sidebar-footer">
         <div id="footer-version">v1.0.0</div>
         <div class="muted">Offline Mode</div>
@@ -85,12 +240,14 @@
         </div>
 
         <div class="topbar-right">
+          <span class="topbar-role" id="topbar-role"></span>
           <button class="btn-outline btn-sm" id="theme-toggle-btn" type="button" title="Toggle light or dark theme">
             <svg id="theme-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
             </svg>
             <span id="theme-label">Dark</span>
           </button>
+          <button class="btn-outline btn-sm" id="topbar-logout-btn" type="button">Sign Out</button>
         </div>
       </header>
 

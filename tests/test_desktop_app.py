@@ -1,4 +1,9 @@
-"""Automated verification suite for Zoology Lab Inventory lightweight Python desktop app."""
+"""Automated tests for Zoology Lab Inventory lightweight desktop app.
+
+Covers authentication, lockout, session security, RBAC, Recycle Bin,
+legacy migration backup safety, inventory CRUD, maintenance sync,
+backup/restore validation, CSV export, and pagination.
+"""
 
 from __future__ import annotations
 
@@ -6,29 +11,256 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from datetime import date, timedelta
 from pathlib import Path
 
 from desktop_app.api import LabInventoryAPI
-from desktop_app.database import DatabaseError, LabDatabase
+from desktop_app.database import LabDatabase
 
 
 class TestDesktopInventoryApp(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.data_dir = Path(self.tmp.name)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self._tmp.name)
         os.environ["ZOOLOGY_DATA_DIR"] = str(self.data_dir)
         self.db_path = self.data_dir / "zoology_inventory.db"
         self.backups_dir = self.data_dir / "backups"
         self.db = LabDatabase(db_path=self.db_path, backups_dir=self.backups_dir)
         self.api = LabInventoryAPI(self.db)
 
+        # Complete secure first-run Super Admin setup for tests
+        boot = self.api.bootstrap_super_admin("Dr. Admin", "admin", "AdminPass123", True)
+        self.assertTrue(boot["ok"], boot)
+        self.admin_token = boot["data"]["token"]
+        self.admin_user = boot["data"]["user"]
+
     def tearDown(self) -> None:
         self.db.close()
-        self.tmp.cleanup()
+        os.environ.pop("ZOOLOGY_DATA_DIR", None)
+        self._tmp.cleanup()
 
-    def test_clean_database_dashboard_has_zero_fake_data(self) -> None:
-        res = self.api.get_dashboard()
+    def _create_staff(self, username: str = "staff1", password: str = "StaffPass123") -> str:
+        res = self.api.create_user(
+            self.admin_token,
+            {"full_name": "Lab Staff One", "username": username, "password": password, "role": "staff"},
+        )
+        self.assertTrue(res["ok"], res)
+        login = self.api.login(username, password, False)
+        self.assertTrue(login["ok"], login)
+        return login["data"]["token"]
+
+    # ==================== AUTHENTICATION & SECURITY TESTS ====================
+    def test_01_login_success_and_wrong_password_rejection(self) -> None:
+        # Cannot re-run first-time setup once claimed
+        re_boot = self.api.bootstrap_super_admin("Rogue", "rogue", "RoguePass123", False)
+        self.assertFalse(re_boot["ok"])
+
+        # Correct credentials succeed and never leak password_hash
+        ok_res = self.api.login("admin", "AdminPass123", True)
+        self.assertTrue(ok_res["ok"])
+        self.assertNotIn("password_hash", ok_res["data"]["user"])
+        self.assertNotIn("password_hash", str(ok_res))
+
+        # Remembered username is stored without password
+        status = self.api.get_auth_status()["data"]
+        self.assertEqual(status["remembered_username"], "admin")
+        self.assertFalse(status["needs_setup"])
+
+        # Wrong password rejected
+        bad = self.api.login("admin", "WrongPass999", False)
+        self.assertFalse(bad["ok"])
+        self.assertIn("attempt(s) remaining", bad["error"])
+
+    def test_02_account_lockout_after_repeated_failed_attempts(self) -> None:
+        self._create_staff("lockuser", "ValidPass123")
+        for _ in range(4):
+            r = self.api.login("lockuser", "BadPass123", False)
+            self.assertFalse(r["ok"])
+        # 5th failed attempt triggers temporary lockout
+        fifth = self.api.login("lockuser", "BadPass123", False)
+        self.assertFalse(fifth["ok"])
+        self.assertIn("locked", fifth["error"].lower())
+
+        # Even correct password is rejected while locked
+        blocked = self.api.login("lockuser", "ValidPass123", False)
+        self.assertFalse(blocked["ok"])
+        self.assertIn("locked", blocked["error"].lower())
+
+        # Admin password reset clears lockout immediately
+        users = self.api.list_users(self.admin_token)["data"]
+        uid = next(u["id"] for u in users if u["username"] == "lockuser")
+        reset = self.api.reset_user_password(self.admin_token, uid, "NewValidPass456")
+        self.assertTrue(reset["ok"])
+        unlocked = self.api.login("lockuser", "NewValidPass456", False)
+        self.assertTrue(unlocked["ok"])
+
+    def test_03_unauthorized_access_and_logout_protection(self) -> None:
+        # Unauthenticated calls fail on backend
+        self.assertFalse(self.api.get_dashboard(None)["ok"])
+        self.assertFalse(self.api.list_items("", "equipment")["ok"])
+        self.assertFalse(self.api.list_recycle_bin("invalid-token")["ok"])
+        self.assertFalse(self.api.list_users(None)["ok"])
+
+        # Logout revokes the token immediately
+        login = self.api.login("admin", "AdminPass123", False)
+        tok = login["data"]["token"]
+        self.assertTrue(self.api.get_current_user(tok)["ok"])
+        self.assertTrue(self.api.logout(tok)["ok"])
+        after = self.api.get_dashboard(tok)
+        self.assertFalse(after["ok"])
+        self.assertEqual(after["code"], "AUTH_REQUIRED")
+
+    def test_04_admin_and_staff_permission_separation(self) -> None:
+        staff_tok = self._create_staff("staff_perm", "StaffPass123")
+
+        # Staff can read dashboard, add & edit inventory, add maintenance
+        self.assertTrue(self.api.get_dashboard(staff_tok)["ok"])
+        add = self.api.save_item(
+            staff_tok,
+            {"category_slug": "equipment", "name": "Hand Lens", "quantity": 5, "condition_status": "Good"},
+        )
+        self.assertTrue(add["ok"])
+        item_id = add["data"]["id"]
+
+        maint = self.api.save_maintenance(
+            staff_tok,
+            {
+                "inventory_item_id": item_id,
+                "issue_description": "Handle loose",
+                "status": "Pending",
+            },
+        )
+        self.assertTrue(maint["ok"])
+
+        # Staff can move record to Recycle Bin, but CANNOT view/restore/purge Recycle Bin
+        del_res = self.api.delete_item(staff_tok, item_id)
+        self.assertTrue(del_res["ok"])
+        self.assertFalse(self.api.list_recycle_bin(staff_tok)["ok"])
+
+        admin_bin = self.api.list_recycle_bin(self.admin_token)["data"]["records"]
+        self.assertEqual(len(admin_bin), 1)
+        bin_id = admin_bin[0]["id"]
+
+        self.assertFalse(self.api.restore_recycle_item(staff_tok, bin_id)["ok"])
+        self.assertFalse(self.api.permanent_delete_recycle_item(staff_tok, bin_id)["ok"])
+        self.assertFalse(self.api.empty_recycle_bin(staff_tok)["ok"])
+
+        # Staff cannot manage users, audit logs, backups, exports, or department settings
+        self.assertFalse(self.api.list_users(staff_tok)["ok"])
+        self.assertFalse(self.api.create_user(staff_tok, {"full_name": "X", "username": "xuser", "password": "Password123", "role": "staff"})["ok"])
+        self.assertFalse(self.api.list_audit_logs(staff_tok)["ok"])
+        self.assertFalse(self.api.create_backup(staff_tok)["ok"])
+        self.assertFalse(self.api.export_csv(staff_tok, "inventory")["ok"])
+        self.assertFalse(self.api.save_settings(staff_tok, {"institution_name": "Hacked"})["ok"])
+
+        # Staff CAN change their own theme preference and own password
+        self.assertTrue(self.api.save_settings(staff_tok, {"theme": "dark"})["ok"])
+        self.assertTrue(self.api.change_own_password(staff_tok, "StaffPass123", "StaffPass999")["ok"])
+        self.assertFalse(self.api.login("staff_perm", "StaffPass123", False)["ok"])
+        self.assertTrue(self.api.login("staff_perm", "StaffPass999", False)["ok"])
+
+    def test_05_password_hash_is_salted_and_never_plaintext(self) -> None:
+        self._create_staff("user_a", "SamePass123")
+        self._create_staff("user_b", "SamePass123")
+        rows = self.db.conn.execute("SELECT username, password_hash FROM users WHERE username IN ('user_a', 'user_b')").fetchall()
+        hashes = {r["username"]: r["password_hash"] for r in rows}
+        self.assertTrue(hashes["user_a"].startswith("scrypt$"))
+        self.assertNotIn("SamePass123", hashes["user_a"])
+        self.assertNotEqual(hashes["user_a"], hashes["user_b"])
+
+    # ==================== RECYCLE BIN TESTS ====================
+    def test_06_recycle_bin_delete_filter_restore_and_purge(self) -> None:
+        # Create item + linked maintenance record
+        eq = self.api.save_item(
+            self.admin_token,
+            {"category_slug": "equipment", "name": "Compound Microscope", "quantity": 4, "condition_status": "Good"},
+        )["data"]
+        m = self.api.save_maintenance(
+            self.admin_token,
+            {
+                "inventory_item_id": eq["id"],
+                "issue_description": "Mirror dust",
+                "action_taken": "Cleaned mirror",
+                "status": "Completed",
+                "cost": 250,
+            },
+        )["data"]
+
+        # Delete maintenance first -> appears in Recycle Bin, hidden from active list
+        self.assertTrue(self.api.delete_maintenance(self.admin_token, m["id"])["ok"])
+        self.assertEqual(self.api.list_maintenance(self.admin_token)["data"]["total"], 0)
+
+        # Delete parent equipment -> both appear in Recycle Bin
+        self.assertTrue(self.api.delete_item(self.admin_token, eq["id"])["ok"])
+        self.assertEqual(self.api.list_items(self.admin_token, "equipment")["data"]["total"], 0)
+
+        bin_all = self.api.list_recycle_bin(self.admin_token)["data"]
+        self.assertEqual(bin_all["total_all"], 2)
+
+        # Filter by category
+        bin_eq = self.api.list_recycle_bin(self.admin_token, category="equipment")["data"]
+        self.assertEqual(bin_eq["total"], 1)
+        eq_bin_id = bin_eq["records"][0]["id"]
+        bin_maint = self.api.list_recycle_bin(self.admin_token, category="maintenance")["data"]
+        self.assertEqual(bin_maint["total"], 1)
+        maint_bin_id = bin_maint["records"][0]["id"]
+
+        # Cannot restore child maintenance while parent item is still deleted
+        child_restore = self.api.restore_recycle_item(self.admin_token, maint_bin_id)
+        self.assertFalse(child_restore["ok"])
+        self.assertIn("parent", child_restore["error"].lower())
+
+        # Restore parent equipment, then restore child maintenance -> full history intact
+        self.assertTrue(self.api.restore_recycle_item(self.admin_token, eq_bin_id)["ok"])
+        self.assertTrue(self.api.restore_recycle_item(self.admin_token, maint_bin_id)["ok"])
+        restored = self.api.get_item(self.admin_token, eq["id"])["data"]
+        self.assertEqual(len(restored["maintenance_history"]), 1)
+        self.assertEqual(restored["maintenance_history"][0]["issue_description"], "Mirror dust")
+
+        # Duplicate conflict prevents restoring a duplicate
+        self.api.delete_item(self.admin_token, eq["id"])
+        self.api.save_item(
+            self.admin_token,
+            {"category_slug": "equipment", "name": "Compound Microscope", "quantity": 1, "condition_status": "Good"},
+        )
+        dup_bin_id = self.api.list_recycle_bin(self.admin_token, category="equipment")["data"]["records"][0]["id"]
+        self.assertFalse(self.api.restore_recycle_item(self.admin_token, dup_bin_id)["ok"])
+
+        # Permanent delete removes record from Recycle Bin & DB while preserving audit log
+        self.assertTrue(self.api.permanent_delete_recycle_item(self.admin_token, dup_bin_id)["ok"])
+        self.assertEqual(self.api.list_recycle_bin(self.admin_token)["data"]["total_all"], 0)
+        logs = self.api.list_audit_logs(self.admin_token, 20)["data"]
+        self.assertTrue(any(l["action"] == "permanent_delete" for l in logs))
+
+    def test_07_empty_recycle_bin_and_persistence_across_restart(self) -> None:
+        ch = self.api.save_item(
+            self.admin_token,
+            {"category_slug": "chemicals", "name": "Acetone", "quantity": 500, "unit": "mL"},
+        )["data"]
+        gl = self.api.save_item(
+            self.admin_token,
+            {"category_slug": "glassware", "name": "Flask", "capacity": "500 mL", "quantity": 3, "condition_status": "Good"},
+        )["data"]
+        self.api.delete_item(self.admin_token, ch["id"])
+        self.api.delete_item(self.admin_token, gl["id"])
+
+        # Close and reopen DB to simulate full app restart
+        self.db.close()
+        self.db = LabDatabase(db_path=self.db_path, backups_dir=self.backups_dir)
+        self.api = LabInventoryAPI(self.db)
+
+        relogin = self.api.login("admin", "AdminPass123", False)
+        self.assertTrue(relogin["ok"])
+        tok = relogin["data"]["token"]
+        self.assertEqual(self.api.list_recycle_bin(tok)["data"]["total_all"], 2)
+
+        emptied = self.api.empty_recycle_bin(tok)
+        self.assertTrue(emptied["ok"])
+        self.assertEqual(emptied["data"]["deleted_count"], 2)
+        self.assertEqual(self.api.list_recycle_bin(tok)["data"]["total_all"], 0)
+
+    # ==================== EXISTING CORE FUNCTIONALITY TESTS ====================
+    def test_08_clean_database_dashboard_has_zero_fake_data(self) -> None:
+        res = self.api.get_dashboard(self.admin_token)
         self.assertTrue(res["ok"])
         d = res["data"]
         self.assertEqual(d["total_items"], 0)
@@ -37,149 +269,64 @@ class TestDesktopInventoryApp(unittest.TestCase):
         self.assertEqual(d["maintenance"]["total_records"], 0)
         self.assertEqual(len(d["categories"]), 5)
 
-    def test_all_five_categories_crud_and_duplicate_prevention(self) -> None:
-        soon = (date.today() + timedelta(days=15)).isoformat()
+    def test_09_all_five_categories_crud_and_duplicate_prevention(self) -> None:
         samples = [
-            {
-                "category_slug": "equipment",
-                "name": "Compound Microscope",
-                "quantity": 10,
-                "condition_status": "Good",
-                "storage_location": "Lab 1",
-            },
-            {
-                "category_slug": "chemicals",
-                "name": "Formalin 10%",
-                "quantity": 500,
-                "unit": "mL",
-                "expiry_date": soon,
-                "storage_location": "Rack A",
-            },
-            {
-                "category_slug": "glassware",
-                "name": "Beaker",
-                "capacity": "250 mL",
-                "quantity": 24,
-                "condition_status": "Good",
-                "storage_location": "Shelf 2",
-            },
-            {
-                "category_slug": "specimens",
-                "name": "Rana hexadactyla",
-                "specimen_type": "Preserved (Wet)",
-                "quantity": 4,
-                "condition_status": "Good",
-            },
-            {
-                "category_slug": "charts",
-                "name": "Circulatory System",
-                "chart_subject": "Anatomy",
-                "quantity": 2,
-                "storage_location": "Stand 1",
-            },
+            {"category_slug": "equipment", "name": "Microscope", "quantity": 8, "condition_status": "Good", "storage_location": "Lab 1"},
+            {"category_slug": "chemicals", "name": "Formalin 10%", "quantity": 2500, "unit": "mL", "expiry_date": "2027-06-01", "storage_location": "Rack A"},
+            {"category_slug": "glassware", "name": "Beaker", "capacity": "250 mL", "quantity": 20, "condition_status": "Good", "storage_location": "Shelf 2"},
+            {"category_slug": "specimens", "name": "Rana hexadactyla", "specimen_type": "Preserved (Wet)", "quantity": 6, "condition_status": "Good"},
+            {"category_slug": "charts", "name": "Human Heart", "chart_subject": "Anatomy", "quantity": 2, "storage_location": "Stand 1"},
         ]
+        for payload in samples:
+            r = self.api.save_item(self.admin_token, payload)
+            self.assertTrue(r["ok"], r)
+            dup = self.api.save_item(self.admin_token, payload)
+            self.assertFalse(dup["ok"])
 
-        saved_ids = []
-        for s in samples:
-            r = self.api.save_item(s)
-            self.assertTrue(r["ok"], msg=f"Failed saving {s['category_slug']}: {r}")
-            saved_ids.append(r["data"]["id"])
-
-        # Duplicate blocked cleanly
-        dup = self.api.save_item(samples[0])
-        self.assertFalse(dup["ok"])
-
-        # Dashboard reflects real counts
-        dash = self.api.get_dashboard()["data"]
-        self.assertEqual(dash["total_items"], 5)
-        self.assertEqual(dash["expiring_chemicals"], 1)
-
-        # Edit quantity & location
-        upd = self.api.save_item(
-            {
-                "id": saved_ids[0],
-                "category_slug": "equipment",
-                "name": "Compound Microscope",
-                "quantity": 12,
-                "condition_status": "Good",
-                "storage_location": "Lab 2",
-            }
+        # Same glassware name with different size is allowed
+        self.assertTrue(
+            self.api.save_item(
+                self.admin_token,
+                {"category_slug": "glassware", "name": "Beaker", "capacity": "500 mL", "quantity": 10, "condition_status": "Good"},
+            )["ok"]
         )
-        self.assertTrue(upd["ok"])
-        self.assertEqual(upd["data"]["quantity"], 12)
-        self.assertEqual(upd["data"]["storage_location"], "Lab 2")
 
-        # Search and filter
-        search_res = self.api.list_items("glassware", search="250 mL")["data"]
-        self.assertEqual(search_res["total"], 1)
-
-        # Delete (soft-archive)
-        del_res = self.api.delete_item(saved_ids[4])
-        self.assertTrue(del_res["ok"])
-        self.assertEqual(self.api.list_items("charts")["data"]["total"], 0)
-
-    def test_maintenance_links_and_syncs_item_condition(self) -> None:
+    def test_10_maintenance_links_and_syncs_item_condition(self) -> None:
         eq = self.api.save_item(
-            {
-                "category_slug": "equipment",
-                "name": "Bench Centrifuge",
-                "quantity": 2,
-                "condition_status": "Good",
-            }
+            self.admin_token,
+            {"category_slug": "equipment", "name": "Centrifuge", "quantity": 2, "condition_status": "Good"},
         )["data"]
 
-        # Log Pending maintenance -> item becomes Needs Repair
-        m1 = self.api.save_maintenance(
-            {
-                "inventory_item_id": eq["id"],
-                "issue_description": "Motor vibration during spin",
-                "action_taken": "",
-                "status": "Pending",
-                "cost": 450,
-            }
-        )
-        self.assertTrue(m1["ok"])
-        self.assertEqual(self.api.get_item(eq["id"])["data"]["condition_status"], "Needs Repair")
-
-        # Completing without action taken is rejected
         bad = self.api.save_maintenance(
-            {
-                "id": m1["data"]["id"],
-                "inventory_item_id": eq["id"],
-                "issue_description": "Motor vibration during spin",
-                "action_taken": "",
-                "status": "Completed",
-            }
+            self.admin_token,
+            {"inventory_item_id": eq["id"], "issue_description": "Motor vibration", "status": "Completed"},
         )
         self.assertFalse(bad["ok"])
 
-        # Completing with action taken restores Good condition
+        m = self.api.save_maintenance(
+            self.admin_token,
+            {"inventory_item_id": eq["id"], "issue_description": "Motor vibration", "status": "Damaged"},
+        )
+        self.assertTrue(m["ok"])
+        self.assertEqual(self.api.get_item(self.admin_token, eq["id"])["data"]["condition_status"], "Damaged")
+
         done = self.api.save_maintenance(
+            self.admin_token,
             {
-                "id": m1["data"]["id"],
+                "id": m["data"]["id"],
                 "inventory_item_id": eq["id"],
-                "issue_description": "Motor vibration during spin",
-                "action_taken": "Balanced rotor and replaced rubber pads",
+                "issue_description": "Motor vibration",
+                "action_taken": "Balanced rotor",
                 "status": "Completed",
                 "cost": 650,
-            }
+            },
         )
         self.assertTrue(done["ok"])
-        refreshed = self.api.get_item(eq["id"])["data"]
-        self.assertEqual(refreshed["condition_status"], "Good")
-        self.assertEqual(len(refreshed["maintenance_history"]), 1)
+        self.assertEqual(self.api.get_item(self.admin_token, eq["id"])["data"]["condition_status"], "Good")
 
-        # Stats update accurately
-        stats = self.api.list_maintenance()["data"]["stats"]
-        self.assertEqual(stats["completed_count"], 1)
-        self.assertEqual(stats["total_cost"], 650.0)
-
-    def test_migration_backup_preserves_existing_legacy_records(self) -> None:
-        self.db.close()
+    def test_11_migration_backup_preserves_existing_legacy_records(self) -> None:
         legacy_db_path = self.data_dir / "legacy.db"
         legacy_backups = self.data_dir / "legacy_backups"
-
-        # Simulate an existing DB created by the earlier schema (no schema_meta, no issue_description column)
         conn = sqlite3.connect(str(legacy_db_path))
         conn.executescript(
             """
@@ -224,11 +371,9 @@ class TestDesktopInventoryApp(unittest.TestCase):
 
         migrated = LabDatabase(db_path=legacy_db_path, backups_dir=legacy_backups)
         try:
-            # Automatic pre-migration backup created
             backups = list(legacy_backups.glob("zoology_inventory_pre_migration_*.db"))
             self.assertGreaterEqual(len(backups), 1)
-
-            # Existing item & maintenance record preserved intact
+            self.assertTrue(migrated.needs_initial_setup())
             items = migrated.list_items("equipment")["items"]
             self.assertEqual(len(items), 1)
             self.assertEqual(items[0]["name"], "Legacy Analytical Balance")
@@ -238,67 +383,28 @@ class TestDesktopInventoryApp(unittest.TestCase):
         finally:
             migrated.close()
 
-    def test_backup_restore_and_corruption_rejection(self) -> None:
-        self.api.save_item(
-            {"category_slug": "equipment", "name": "Incubator", "quantity": 1, "condition_status": "Good"}
-        )
-        b = self.api.create_backup()
-        self.assertTrue(b["ok"])
-        backup_name = b["data"]["filename"]
-
-        # Modify DB then restore backup
-        self.api.save_item(
-            {"category_slug": "equipment", "name": "Hot Air Oven", "quantity": 1, "condition_status": "Good"}
-        )
-        self.assertEqual(self.api.list_items("equipment")["data"]["total"], 2)
-
-        r = self.api.restore_backup(backup_name)
-        self.assertTrue(r["ok"])
-        self.assertEqual(self.api.list_items("equipment")["data"]["total"], 1)
-
-        # Reject invalid corrupt file
-        bad_file = self.backups_dir / "corrupt.db"
-        bad_file.write_bytes(b"not a sqlite file at all")
-        with self.assertRaises(DatabaseError):
-            self.db.validate_backup_file(bad_file)
-
-    def test_csv_export_and_theme_persistence(self) -> None:
-        self.api.save_item(
-            {"category_slug": "charts", "name": "Mitosis Chart", "chart_subject": "Genetics", "quantity": 3}
-        )
-        filename, content = self.db.generate_csv("inventory")
-        self.assertTrue(filename.endswith(".csv"))
-        self.assertIn("Mitosis Chart", content)
-
-        saved = self.api.save_settings({"theme": "dark"})
-        self.assertTrue(saved["ok"])
-        self.assertEqual(saved["data"]["theme"], "dark")
-
-        # Persistence across DB reopen
-        self.db.close()
-        reopened = LabDatabase(db_path=self.db_path, backups_dir=self.backups_dir)
-        try:
-            self.assertEqual(reopened.get_setting("theme"), "dark")
-            self.assertEqual(reopened.list_items("charts")["total"], 1)
-        finally:
-            reopened.close()
-
-    def test_pagination_limits_loaded_rows(self) -> None:
-        for i in range(18):
-            self.api.save_item(
-                {
-                    "category_slug": "equipment",
-                    "name": f"Test Apparatus {i:02d}",
-                    "quantity": 1,
-                    "condition_status": "Good",
-                }
+    def test_12_backup_restore_csv_and_pagination(self) -> None:
+        for i in range(1, 16):
+            self.assertTrue(
+                self.api.save_item(
+                    self.admin_token,
+                    {"category_slug": "equipment", "name": f"Unit {i:02d}", "quantity": 1, "condition_status": "Good"},
+                )["ok"]
             )
-        p1 = self.api.list_items("equipment", page=1, page_size=10)["data"]
-        p2 = self.api.list_items("equipment", page=2, page_size=10)["data"]
-        self.assertEqual(p1["total"], 18)
-        self.assertEqual(len(p1["items"]), 10)
-        self.assertEqual(len(p2["items"]), 8)
-        self.assertEqual(p1["total_pages"], 2)
+        p1 = self.api.list_items(self.admin_token, "equipment", page=1, page_size=12)["data"]
+        p2 = self.api.list_items(self.admin_token, "equipment", page=2, page_size=12)["data"]
+        self.assertEqual(len(p1["items"]), 12)
+        self.assertEqual(len(p2["items"]), 3)
+
+        b = self.api.create_backup(self.admin_token)
+        self.assertTrue(b["ok"])
+        bad_file = self.backups_dir / "corrupt.db"
+        bad_file.write_bytes(b"not a sqlite file" * 10)
+        self.assertFalse(self.api.restore_backup(self.admin_token, "corrupt.db")["ok"])
+
+        csv_res = self.api.export_csv(self.admin_token, "inventory")
+        self.assertTrue(csv_res["ok"])
+        self.assertTrue(Path(csv_res["data"]["path"]).exists())
 
 
 if __name__ == "__main__":

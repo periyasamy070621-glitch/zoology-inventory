@@ -53,13 +53,25 @@
     specimens: "Specimens",
     charts: "Charts",
     maintenance: "Maintenance",
+    recycle_bin: "Recycle Bin",
+    users: "Users & Audit",
+    account: "My Account",
     settings: "Backup & Settings",
   };
 
+  const ADMIN_ONLY_VIEWS = new Set(["recycle_bin", "users", "settings"]);
+
+  // Session token is held strictly in JS memory — never stored in localStorage or sessionStorage.
   const state = {
+    token: null,
+    user: null,
     view: "dashboard",
     search: "",
     statusFilter: "all",
+    binCategory: "all",
+    binUser: "all",
+    binDate: "",
+    binSort: "newest",
     page: 1,
     theme: "light",
     appInfo: null,
@@ -67,6 +79,10 @@
     toastTimer: null,
     confirmCallback: null,
   };
+
+  function isAdmin() {
+    return Boolean(state.user && state.user.role === "super_admin");
+  }
 
   function esc(val) {
     return String(val == null ? "" : val)
@@ -93,6 +109,14 @@
     return s;
   }
 
+  function fmtDateTime(val) {
+    if (!val) return "—";
+    const s = String(val).replace("T", " ").slice(0, 16);
+    const datePart = s.slice(0, 10);
+    const timePart = s.slice(11, 16);
+    return timePart ? `${fmtDate(datePart)} ${timePart}` : fmtDate(datePart);
+  }
+
   function fmtMoney(val) {
     const num = Number(val || 0);
     return "₹" + num.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -106,9 +130,9 @@
 
   function statusClass(status) {
     const s = String(status || "").toLowerCase();
-    if (s === "good" || s === "completed") return "status-good";
+    if (s === "good" || s === "completed" || s === "active") return "status-good";
     if (s === "fair" || s === "pending" || s === "in progress") return "status-warn";
-    if (s === "damaged" || s === "needs repair" || s === "expired") return "status-danger";
+    if (s === "damaged" || s === "needs repair" || s === "expired" || s === "inactive" || s === "locked") return "status-danger";
     return "status-neutral";
   }
 
@@ -117,6 +141,14 @@
       throw new Error("Desktop bridge is not ready yet.");
     }
     return window.pywebview.api;
+  }
+
+  function handleAuthFailure(res) {
+    if (res && !res.ok && res.code === "AUTH_REQUIRED") {
+      clearSessionToLogin(res.error || "Please sign in again.");
+      return true;
+    }
+    return false;
   }
 
   function showToast(message, type) {
@@ -134,11 +166,32 @@
     const label = document.getElementById("theme-label");
     const icon = document.getElementById("theme-icon");
     if (label) label.textContent = state.theme === "dark" ? "Light" : "Dark";
-    if (icon) {
-      icon.innerHTML =
-        state.theme === "dark"
-          ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
-          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    const svgPath =
+      state.theme === "dark"
+        ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+        : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    if (icon) icon.innerHTML = svgPath;
+    const authThemeIcon = document.querySelector("#auth-theme-btn svg");
+    if (authThemeIcon) authThemeIcon.innerHTML = svgPath;
+  }
+
+  function updateRecycleBadge(count) {
+    const badge = document.getElementById("recycle-badge");
+    if (!badge) return;
+    const n = Number(count || 0);
+    badge.textContent = String(n);
+    badge.classList.toggle("hidden", !isAdmin() || n <= 0);
+  }
+
+  function syncRoleUI() {
+    const admin = isAdmin();
+    document.querySelectorAll(".admin-only").forEach((el) => {
+      el.classList.toggle("hidden", !admin);
+    });
+    if (state.user) {
+      document.getElementById("sidebar-user-name").textContent = state.user.full_name;
+      document.getElementById("sidebar-user-role").textContent = state.user.role_label;
+      document.getElementById("topbar-role").textContent = state.user.role_label;
     }
   }
 
@@ -173,6 +226,72 @@
     state.confirmCallback = null;
   }
 
+  function setAuthError(msg) {
+    const errEl = document.getElementById("auth-error");
+    if (!msg) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+      return;
+    }
+    errEl.textContent = msg;
+    errEl.classList.remove("hidden");
+  }
+
+  function showAuthScreen(needsSetup, rememberedUsername, optionalError) {
+    document.getElementById("app-shell").classList.add("hidden");
+    document.getElementById("auth-screen").classList.remove("hidden");
+    setAuthError(optionalError || "");
+
+    const loginForm = document.getElementById("login-form");
+    const setupForm = document.getElementById("setup-form");
+    if (needsSetup) {
+      document.getElementById("auth-heading").textContent = "Initial Admin Setup";
+      document.getElementById("auth-subheading").textContent = "Create your Super Admin account to get started.";
+      loginForm.classList.add("hidden");
+      setupForm.classList.remove("hidden");
+      setTimeout(() => document.getElementById("setup-fullname").focus(), 40);
+    } else {
+      document.getElementById("auth-heading").textContent = "Sign In";
+      document.getElementById("auth-subheading").textContent = "Enter your authorized laboratory credentials to continue.";
+      setupForm.classList.add("hidden");
+      loginForm.classList.remove("hidden");
+      const userInput = document.getElementById("login-username");
+      const passInput = document.getElementById("login-password");
+      const remCheck = document.getElementById("login-remember");
+      userInput.value = rememberedUsername || "";
+      remCheck.checked = Boolean(rememberedUsername);
+      passInput.value = "";
+      setTimeout(() => (userInput.value ? passInput : userInput).focus(), 40);
+    }
+  }
+
+  function clearSessionToLogin(optionalError) {
+    state.token = null;
+    state.user = null;
+    state.view = "dashboard";
+    closeModal();
+    closeConfirm();
+    api()
+      .get_auth_status()
+      .then((res) => {
+        const d = res.ok ? res.data : {};
+        showAuthScreen(Boolean(d.needs_setup), d.remembered_username || "", optionalError || "");
+      })
+      .catch(() => {
+        showAuthScreen(false, "", optionalError || "");
+      });
+  }
+
+  async function enterAuthenticatedApp(sessionData) {
+    state.token = sessionData.token;
+    state.user = sessionData.user;
+    syncRoleUI();
+    document.getElementById("auth-screen").classList.add("hidden");
+    document.getElementById("app-shell").classList.remove("hidden");
+    setAuthError("");
+    await navigate("dashboard");
+  }
+
   function setNavActive(view) {
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-view") === view);
@@ -183,30 +302,48 @@
   }
 
   async function navigate(view) {
+    if (!state.token) {
+      clearSessionToLogin("Please sign in to access the application.");
+      return;
+    }
+    if (ADMIN_ONLY_VIEWS.has(view) && !isAdmin()) {
+      showToast("Super Admin permission is required for that section.", "error");
+      return;
+    }
     state.view = view;
     state.search = "";
     state.statusFilter = "all";
+    state.binCategory = "all";
+    state.binUser = "all";
+    state.binDate = "";
+    state.binSort = "newest";
     state.page = 1;
     setNavActive(view);
     await renderCurrentView();
   }
 
   async function renderCurrentView() {
+    if (!state.token) return clearSessionToLogin("");
     const content = document.getElementById("content");
     if (state.view === "dashboard") return renderDashboard(content);
     if (CATEGORY_META[state.view]) return renderCategory(content, state.view);
     if (state.view === "maintenance") return renderMaintenance(content);
+    if (state.view === "recycle_bin") return renderRecycleBin(content);
+    if (state.view === "users") return renderUsers(content);
+    if (state.view === "account") return renderAccount(content);
     if (state.view === "settings") return renderSettings(content);
   }
 
   // ==================== DASHBOARD ====================
   async function renderDashboard(container) {
-    const res = await api().get_dashboard();
+    const res = await api().get_dashboard(state.token);
+    if (handleAuthFailure(res)) return;
     if (!res.ok) {
       container.innerHTML = `<div class="card card-pad empty-state"><strong>Unable to load dashboard</strong>${esc(res.error)}</div>`;
       return;
     }
     const d = res.data;
+    if (typeof d.recycle_bin_count === "number") updateRecycleBadge(d.recycle_bin_count);
     const maxCount = Math.max(1, ...d.categories.map((c) => c.item_count));
 
     const barRows = d.categories
@@ -313,7 +450,8 @@
   // ==================== INVENTORY CATEGORIES ====================
   async function renderCategory(container, slug) {
     const meta = CATEGORY_META[slug];
-    const res = await api().list_items(slug, state.search, state.statusFilter, state.page, 12);
+    const res = await api().list_items(state.token, slug, state.search, state.statusFilter, state.page, 12);
+    if (handleAuthFailure(res)) return;
     if (!res.ok) {
       container.innerHTML = `<div class="card card-pad empty-state"><strong>Error</strong>${esc(res.error)}</div>`;
       return;
@@ -354,7 +492,7 @@
             <button class="icon-btn" data-action="edit" data-id="${it.id}" title="Edit record">
               <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             </button>
-            <button class="icon-btn danger" data-action="delete" data-id="${it.id}" data-name="${esc(it.name)}" title="Delete record">
+            <button class="icon-btn danger" data-action="delete" data-id="${it.id}" data-name="${esc(it.name)}" title="Move to Recycle Bin">
               <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
             </button>
           </td>
@@ -446,19 +584,22 @@
         if (action === "history") {
           openItemDetailModal(id);
         } else if (action === "edit") {
-          const itemRes = await api().get_item(id);
+          const itemRes = await api().get_item(state.token, id);
+          if (handleAuthFailure(itemRes)) return;
           if (itemRes.ok) openItemModal(slug, itemRes.data);
           else showToast(itemRes.error, "error");
         } else if (action === "delete") {
           const name = btn.getAttribute("data-name");
           openConfirm(
-            "Delete Inventory Record",
-            `Remove "${name}" from active inventory? Linked maintenance history remains preserved safely.`,
-            "Delete",
+            "Move to Recycle Bin",
+            `Move "${name}" to the Recycle Bin? All linked maintenance history will be preserved safely and can be restored by a Super Admin.`,
+            "Move to Bin",
             async () => {
-              const delRes = await api().delete_item(id);
+              const delRes = await api().delete_item(state.token, id);
+              if (handleAuthFailure(delRes)) return;
               if (delRes.ok) {
                 showToast(delRes.message, "success");
+                refreshRecycleBadge();
                 renderCategory(container, slug);
               } else {
                 showToast(delRes.error, "error");
@@ -468,6 +609,14 @@
         }
       });
     });
+  }
+
+  async function refreshRecycleBadge() {
+    if (!isAdmin() || !state.token) return;
+    const res = await api().get_app_info(state.token);
+    if (res.ok && typeof res.data.recycle_bin_count === "number") {
+      updateRecycleBadge(res.data.recycle_bin_count);
+    }
   }
 
   function openItemModal(slug, existing) {
@@ -547,7 +696,8 @@
       const payload = { category_slug: slug, id: existing ? existing.id : undefined };
       fd.forEach((v, k) => { payload[k] = v; });
 
-      const saveRes = await api().save_item(payload);
+      const saveRes = await api().save_item(state.token, payload);
+      if (handleAuthFailure(saveRes)) return;
       if (!saveRes.ok) {
         showToast(saveRes.error, "error");
         return;
@@ -559,7 +709,8 @@
   }
 
   async function openItemDetailModal(itemId) {
-    const res = await api().get_item(itemId);
+    const res = await api().get_item(state.token, itemId);
+    if (handleAuthFailure(res)) return;
     if (!res.ok) {
       showToast(res.error, "error");
       return;
@@ -606,7 +757,8 @@
 
   // ==================== MAINTENANCE MANAGEMENT ====================
   async function renderMaintenance(container) {
-    const res = await api().list_maintenance(state.search, state.statusFilter, null, state.page, 12);
+    const res = await api().list_maintenance(state.token, state.search, state.statusFilter, null, state.page, 12);
+    if (handleAuthFailure(res)) return;
     if (!res.ok) {
       container.innerHTML = `<div class="card card-pad empty-state"><strong>Error</strong>${esc(res.error)}</div>`;
       return;
@@ -625,7 +777,7 @@
             <button class="icon-btn" data-m-action="edit" data-id="${m.id}" title="Edit maintenance record">
               <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             </button>
-            <button class="icon-btn danger" data-m-action="delete" data-id="${m.id}" data-name="${esc(m.item_name)}" title="Delete maintenance record">
+            <button class="icon-btn danger" data-m-action="delete" data-id="${m.id}" data-name="${esc(m.item_name)}" title="Move to Recycle Bin">
               <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
             </button>
           </td>
@@ -716,22 +868,30 @@
           if (rec) openMaintenanceModal(rec);
         } else {
           const name = btn.getAttribute("data-name");
-          openConfirm("Delete Maintenance Record", `Delete maintenance entry for "${name}"?`, "Delete", async () => {
-            const delRes = await api().delete_maintenance(id);
-            if (delRes.ok) {
-              showToast(delRes.message, "success");
-              renderMaintenance(container);
-            } else {
-              showToast(delRes.error, "error");
+          openConfirm(
+            "Move to Recycle Bin",
+            `Move this maintenance entry for "${name}" to the Recycle Bin? A Super Admin can restore it later.`,
+            "Move to Bin",
+            async () => {
+              const delRes = await api().delete_maintenance(state.token, id);
+              if (handleAuthFailure(delRes)) return;
+              if (delRes.ok) {
+                showToast(delRes.message, "success");
+                refreshRecycleBadge();
+                renderMaintenance(container);
+              } else {
+                showToast(delRes.error, "error");
+              }
             }
-          });
+          );
         }
       });
     });
   }
 
   async function openMaintenanceModal(existing, preselectItemId) {
-    const optRes = await api().list_item_options();
+    const optRes = await api().list_item_options(state.token);
+    if (handleAuthFailure(optRes)) return;
     if (!optRes.ok || optRes.data.length === 0) {
       showToast("Add an inventory item first before logging maintenance.", "info");
       return;
@@ -797,7 +957,8 @@
       const payload = { id: existing ? existing.id : undefined };
       fd.forEach((v, k) => { payload[k] = v; });
 
-      const saveRes = await api().save_maintenance(payload);
+      const saveRes = await api().save_maintenance(state.token, payload);
+      if (handleAuthFailure(saveRes)) return;
       if (!saveRes.ok) {
         showToast(saveRes.error, "error");
         return;
@@ -808,13 +969,444 @@
     });
   }
 
-  // ==================== BACKUP & SETTINGS ====================
+  // ==================== RECYCLE BIN (SUPER ADMIN) ====================
+  async function renderRecycleBin(container) {
+    const res = await api().list_recycle_bin(
+      state.token,
+      state.search,
+      state.binCategory,
+      state.binUser,
+      state.binDate,
+      state.binSort,
+      state.page,
+      12
+    );
+    if (handleAuthFailure(res)) return;
+    if (!res.ok) {
+      container.innerHTML = `<div class="card card-pad empty-state"><strong>Access Denied</strong>${esc(res.error)}</div>`;
+      return;
+    }
+
+    const { records, total, total_all, page, total_pages, users } = res.data;
+    updateRecycleBadge(total_all);
+
+    const catOptions = [
+      ["all", "All Categories"],
+      ["equipment", "Equipment"],
+      ["chemicals", "Chemicals"],
+      ["glassware", "Glassware"],
+      ["specimens", "Specimens"],
+      ["charts", "Charts"],
+      ["maintenance", "Maintenance"],
+    ]
+      .map(([v, label]) => `<option value="${v}" ${state.binCategory === v ? "selected" : ""}>${label}</option>`)
+      .join("");
+
+    const userOptions = [
+      `<option value="all">All Users</option>`,
+      ...users.map((u) => `<option value="${esc(u)}" ${state.binUser === u ? "selected" : ""}>${esc(u)}</option>`),
+    ].join("");
+
+    const rowsHtml = records
+      .map((r) => {
+        const subInfo =
+          r.record_type === "inventory_item"
+            ? `${esc(r.details.item_code || "")}${r.details.maintenance_count ? ` · ${r.details.maintenance_count} linked service log(s)` : ""}`
+            : `Parent: ${esc(r.details.item_name || "—")}`;
+        return `<tr>
+          <td>
+            <div class="item-title">${esc(r.record_name)}</div>
+            <div class="item-sub mono">${subInfo}</div>
+          </td>
+          <td>${esc(r.module_category)}</td>
+          <td><span class="status-label status-neutral">${esc(r.record_type_label)}</span></td>
+          <td>${esc(r.deleted_by_username)}</td>
+          <td class="mono">${fmtDateTime(r.deleted_at)}</td>
+          <td class="actions-cell">
+            <button class="btn-outline btn-sm" data-bin-action="restore" data-id="${r.id}" data-name="${esc(r.record_name)}" type="button">Restore</button>
+            <button class="btn-danger btn-sm" data-bin-action="purge" data-id="${r.id}" data-name="${esc(r.record_name)}" type="button">Delete Forever</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Recycle Bin</h1>
+          <p>Restore deleted inventory or maintenance records, or permanently remove them (Super Admin only). Records are never auto-deleted.</p>
+        </div>
+        <button class="btn-danger" id="btn-empty-bin" type="button" ${total_all === 0 ? "disabled" : ""}>Empty Recycle Bin (${total_all})</button>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input class="input" id="bin-search" type="search" placeholder="Search deleted record name..." value="${esc(state.search)}">
+          </div>
+          <select id="bin-cat">${catOptions}</select>
+          <select id="bin-user">${userOptions}</select>
+          <input class="input" id="bin-date" type="date" value="${esc(state.binDate)}" title="Filter by deleted date">
+          <select id="bin-sort">
+            <option value="newest" ${state.binSort === "newest" ? "selected" : ""}>Newest First</option>
+            <option value="oldest" ${state.binSort === "oldest" ? "selected" : ""}>Oldest First</option>
+          </select>
+        </div>
+
+        ${
+          records.length === 0
+            ? `<div class="empty-state"><strong>Recycle Bin is empty</strong>Deleted inventory items and maintenance records will appear here safely.</div>`
+            : `<div class="table-wrap"><table><thead><tr>
+                <th>Record Name</th>
+                <th>Module / Category</th>
+                <th>Type</th>
+                <th>Deleted By</th>
+                <th>Deleted Date</th>
+                <th class="text-right">Actions</th>
+              </tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+        }
+
+        <div class="pagination">
+          <span class="mono">${total} match(es) · ${total_all} total in bin · Page ${page} of ${total_pages}</span>
+          <div class="page-btns">
+            <button class="btn-outline btn-sm" id="bpg-prev" type="button" ${page <= 1 ? "disabled" : ""}>Previous</button>
+            <button class="btn-outline btn-sm" id="bpg-next" type="button" ${page >= total_pages ? "disabled" : ""}>Next</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("bin-search").addEventListener("input", (e) => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(() => {
+        state.search = e.target.value;
+        state.page = 1;
+        renderRecycleBin(container);
+      }, 200);
+    });
+    document.getElementById("bin-cat").addEventListener("change", (e) => { state.binCategory = e.target.value; state.page = 1; renderRecycleBin(container); });
+    document.getElementById("bin-user").addEventListener("change", (e) => { state.binUser = e.target.value; state.page = 1; renderRecycleBin(container); });
+    document.getElementById("bin-date").addEventListener("change", (e) => { state.binDate = e.target.value; state.page = 1; renderRecycleBin(container); });
+    document.getElementById("bin-sort").addEventListener("change", (e) => { state.binSort = e.target.value; state.page = 1; renderRecycleBin(container); });
+    document.getElementById("bpg-prev").addEventListener("click", () => { if (state.page > 1) { state.page--; renderRecycleBin(container); } });
+    document.getElementById("bpg-next").addEventListener("click", () => { if (state.page < total_pages) { state.page++; renderRecycleBin(container); } });
+
+    document.getElementById("btn-empty-bin").addEventListener("click", () => {
+      openConfirm(
+        "Empty Recycle Bin Permanently",
+        `Permanently delete ALL ${total_all} record(s) from the Recycle Bin? This action CANNOT be undone.`,
+        `Delete All (${total_all})`,
+        async () => {
+          const r = await api().empty_recycle_bin(state.token);
+          if (handleAuthFailure(r)) return;
+          showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
+          if (r.ok) renderRecycleBin(container);
+        }
+      );
+    });
+
+    container.querySelectorAll("[data-bin-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-id"));
+        const name = btn.getAttribute("data-name");
+        const action = btn.getAttribute("data-bin-action");
+        if (action === "restore") {
+          const r = await api().restore_recycle_item(state.token, id);
+          if (handleAuthFailure(r)) return;
+          showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
+          if (r.ok) renderRecycleBin(container);
+        } else if (action === "purge") {
+          openConfirm(
+            "Permanent Delete — Cannot Be Undone",
+            `Permanently delete "${name}" and any attached records? This cannot be undone and will be logged in the audit trail.`,
+            "Delete Permanently",
+            async () => {
+              const r = await api().permanent_delete_recycle_item(state.token, id);
+              if (handleAuthFailure(r)) return;
+              showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
+              if (r.ok) renderRecycleBin(container);
+            }
+          );
+        }
+      });
+    });
+  }
+
+  // ==================== USERS & AUDIT (SUPER ADMIN) ====================
+  async function renderUsers(container) {
+    const [uRes, aRes] = await Promise.all([
+      api().list_users(state.token),
+      api().list_audit_logs(state.token, 40),
+    ]);
+    if (handleAuthFailure(uRes) || handleAuthFailure(aRes)) return;
+    if (!uRes.ok) {
+      container.innerHTML = `<div class="card card-pad empty-state"><strong>Access Denied</strong>${esc(uRes.error)}</div>`;
+      return;
+    }
+    const users = uRes.data;
+    const logs = aRes.ok ? aRes.data : [];
+
+    const nowStr = new Date().toISOString().replace("T", " ").slice(0, 19);
+    const userRows = users
+      .map((u) => {
+        const isLocked = u.locked_until && u.locked_until > nowStr;
+        const statusLabel = !u.is_active ? "Inactive" : isLocked ? "Locked" : "Active";
+        return `<tr>
+          <td><div class="item-title">${esc(u.full_name)}</div><div class="item-sub mono">${esc(u.username)}</div></td>
+          <td><span class="role-badge ${u.role === "super_admin" ? "role-admin" : "role-staff"}">${esc(u.role_label)}</span></td>
+          <td><span class="status-label ${statusClass(statusLabel)}">${statusLabel}</span></td>
+          <td class="mono">${fmtDateTime(u.last_login_at)}</td>
+          <td class="actions-cell">
+            <button class="btn-outline btn-sm" data-u-action="edit" data-id="${u.id}" type="button">Edit</button>
+            <button class="btn-outline btn-sm" data-u-action="reset" data-id="${u.id}" data-name="${esc(u.username)}" type="button">Reset Password</button>
+            <button class="btn-outline btn-sm" data-u-action="toggle" data-id="${u.id}" data-active="${u.is_active ? "1" : "0"}" data-name="${esc(u.username)}" type="button">${u.is_active ? "Deactivate" : "Activate"}</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+
+    const logRows =
+      logs.length === 0
+        ? `<div class="empty-state"><strong>No audit entries yet</strong>Security and Recycle Bin actions will be recorded here.</div>`
+        : `<div class="table-wrap"><table><thead><tr><th>Time (UTC)</th><th>User</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>${logs
+            .map(
+              (l) => `<tr>
+                <td class="mono" style="white-space:nowrap;">${fmtDateTime(l.created_at)}</td>
+                <td>${esc(l.actor_username)}</td>
+                <td><span class="status-label status-neutral">${esc(String(l.action).replace(/_/g, " "))}</span></td>
+                <td>${esc(l.target_label || "—")}</td>
+                <td class="muted">${esc(l.details || "")}</td>
+              </tr>`
+            )
+            .join("")}</tbody></table></div>`;
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Users &amp; Audit</h1>
+          <p>Manage Super Admin and Staff accounts, roles, account status, password resets, and security audit logs.</p>
+        </div>
+        <button class="btn-primary" id="btn-add-user" type="button">+ Create Account</button>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header"><h2>User Accounts (${users.length})</h2></div>
+        <div class="table-wrap"><table><thead><tr>
+          <th>Name / Username</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Last Login</th>
+          <th class="text-right">Actions</th>
+        </tr></thead><tbody>${userRows}</tbody></table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2>Recent Security &amp; Activity Audit Log</h2></div>
+        ${logRows}
+      </div>
+    `;
+
+    document.getElementById("btn-add-user").addEventListener("click", () => openUserModal(null));
+    container.querySelectorAll("[data-u-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.getAttribute("data-u-action");
+        const uid = Number(btn.getAttribute("data-id"));
+        if (action === "edit") {
+          const u = users.find((x) => x.id === uid);
+          if (u) openUserModal(u);
+        } else if (action === "reset") {
+          openResetPasswordModal(uid, btn.getAttribute("data-name"));
+        } else if (action === "toggle") {
+          const currentlyActive = btn.getAttribute("data-active") === "1";
+          const uname = btn.getAttribute("data-name");
+          openConfirm(
+            currentlyActive ? "Deactivate Account" : "Activate Account",
+            `${currentlyActive ? "Deactivate" : "Activate"} account "${uname}"?${currentlyActive ? " Active sessions will be signed out immediately." : ""}`,
+            currentlyActive ? "Deactivate" : "Activate",
+            async () => {
+              const r = await api().set_user_active(state.token, uid, !currentlyActive);
+              if (handleAuthFailure(r)) return;
+              showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
+              if (r.ok) renderUsers(container);
+            }
+          );
+        }
+      });
+    });
+  }
+
+  function openUserModal(existing) {
+    const isEdit = Boolean(existing);
+    openModal(
+      isEdit ? `Edit Account: ${existing.username}` : "Create User Account",
+      `<form id="user-form">
+        <div class="form-grid">
+          <div class="form-field full">
+            <label>Full name<span class="req">*</span></label>
+            <input class="input" name="full_name" required value="${esc(existing?.full_name || "")}" placeholder="e.g., R. Priya">
+          </div>
+          ${
+            isEdit
+              ? ""
+              : `<div class="form-field full">
+                   <label>Username<span class="req">*</span></label>
+                   <input class="input" name="username" required placeholder="e.g., priya_staff">
+                 </div>
+                 <div class="form-field full">
+                   <label>Temporary password<span class="req">*</span></label>
+                   <input class="input" name="password" type="password" required minlength="8" placeholder="Min. 8 chars with letters &amp; numbers">
+                 </div>`
+          }
+          <div class="form-field full">
+            <label>Role<span class="req">*</span></label>
+            <select name="role">
+              <option value="staff" ${(existing?.role || "staff") === "staff" ? "selected" : ""}>Staff (Inventory &amp; Maintenance only)</option>
+              <option value="super_admin" ${existing?.role === "super_admin" ? "selected" : ""}>Super Admin (Full access)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-outline" type="button" id="user-cancel">Cancel</button>
+          <button class="btn-primary" type="submit">${isEdit ? "Save Changes" : "Create Account"}</button>
+        </div>
+      </form>`,
+      isEdit ? "Username cannot be changed after creation" : "All passwords are hashed securely before storage"
+    );
+
+    document.getElementById("user-cancel").addEventListener("click", closeModal);
+    document.getElementById("user-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {};
+      fd.forEach((v, k) => { payload[k] = v; });
+      const r = isEdit
+        ? await api().update_user(state.token, existing.id, payload)
+        : await api().create_user(state.token, payload);
+      if (handleAuthFailure(r)) return;
+      if (!r.ok) { showToast(r.error, "error"); return; }
+      closeModal();
+      showToast(r.message, "success");
+      renderUsers(document.getElementById("content"));
+    });
+  }
+
+  function openResetPasswordModal(uid, username) {
+    openModal(
+      `Reset Password: ${username}`,
+      `<form id="reset-pw-form">
+        <div class="stack-sm">
+          <div class="form-field">
+            <label>New password<span class="req">*</span></label>
+            <input class="input" name="new_password" type="password" required minlength="8" placeholder="Min. 8 chars (letters &amp; numbers)">
+          </div>
+          <div class="form-field">
+            <label>Confirm new password<span class="req">*</span></label>
+            <input class="input" name="confirm_password" type="password" required minlength="8" placeholder="Re-enter new password">
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-outline" type="button" id="rpw-cancel">Cancel</button>
+          <button class="btn-primary" type="submit">Reset Password</button>
+        </div>
+      </form>`,
+      "This also clears any lockout and signs out old sessions for this user."
+    );
+    document.getElementById("rpw-cancel").addEventListener("click", closeModal);
+    document.getElementById("reset-pw-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const pw = fd.get("new_password");
+      if (pw !== fd.get("confirm_password")) {
+        showToast("Passwords do not match.", "error");
+        return;
+      }
+      const r = await api().reset_user_password(state.token, uid, pw);
+      if (handleAuthFailure(r)) return;
+      if (!r.ok) { showToast(r.error, "error"); return; }
+      closeModal();
+      showToast(r.message, "success");
+      renderUsers(document.getElementById("content"));
+    });
+  }
+
+  // ==================== MY ACCOUNT ====================
+  async function renderAccount(container) {
+    const u = state.user;
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>My Account</h1>
+          <p>View your account details and update your password securely.</p>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <div class="card card-pad stack-sm">
+          <h2 style="margin:0; font-size:15px; color:var(--navy);">Profile Summary</h2>
+          <div class="info-list">
+            <div class="info-row"><span class="muted">Full Name</span><strong>${esc(u.full_name)}</strong></div>
+            <div class="info-row"><span class="muted">Username</span><strong class="mono">${esc(u.username)}</strong></div>
+            <div class="info-row"><span class="muted">Role</span><span class="role-badge ${u.role === "super_admin" ? "role-admin" : "role-staff"}">${esc(u.role_label)}</span></div>
+            <div class="info-row" style="border-bottom:0;"><span class="muted">Last Login</span><span class="mono">${fmtDateTime(u.last_login_at)}</span></div>
+          </div>
+          <div style="padding-top:6px;">
+            <button class="btn-outline" id="acct-logout-btn" type="button">Sign Out</button>
+          </div>
+        </div>
+
+        <form class="card card-pad stack-sm" id="change-pw-form">
+          <h2 style="margin:0; font-size:15px; color:var(--navy);">Change Password</h2>
+          <div class="form-field">
+            <label>Current password<span class="req">*</span></label>
+            <input class="input" name="current_password" type="password" required autocomplete="current-password">
+          </div>
+          <div class="form-field">
+            <label>New password<span class="req">*</span></label>
+            <input class="input" name="new_password" type="password" required minlength="8" placeholder="Min. 8 chars (letters &amp; numbers)" autocomplete="new-password">
+          </div>
+          <div class="form-field">
+            <label>Confirm new password<span class="req">*</span></label>
+            <input class="input" name="confirm_password" type="password" required minlength="8" autocomplete="new-password">
+          </div>
+          <div>
+            <button class="btn-primary" type="submit">Update Password</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.getElementById("acct-logout-btn").addEventListener("click", doLogout);
+    document.getElementById("change-pw-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const curr = fd.get("current_password");
+      const next = fd.get("new_password");
+      const conf = fd.get("confirm_password");
+      if (next !== conf) {
+        showToast("New passwords do not match.", "error");
+        return;
+      }
+      const r = await api().change_own_password(state.token, curr, next);
+      if (handleAuthFailure(r)) return;
+      showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
+      if (r.ok) e.target.reset();
+    });
+  }
+
+  // ==================== BACKUP & SETTINGS (SUPER ADMIN) ====================
   async function renderSettings(container) {
     const [settingsRes, backupsRes, infoRes] = await Promise.all([
-      api().get_settings(),
-      api().list_backups(),
-      api().get_app_info(),
+      api().get_settings(state.token),
+      api().list_backups(state.token),
+      api().get_app_info(state.token),
     ]);
+    if (handleAuthFailure(settingsRes) || handleAuthFailure(backupsRes)) return;
+    if (!backupsRes.ok) {
+      container.innerHTML = `<div class="card card-pad empty-state"><strong>Access Denied</strong>${esc(backupsRes.error)}</div>`;
+      return;
+    }
+
     const s = settingsRes.ok ? settingsRes.data : {};
     const backups = backupsRes.ok ? backupsRes.data : [];
     const info = infoRes.ok ? infoRes.data : {};
@@ -904,23 +1496,27 @@
     `;
 
     document.getElementById("btn-create-backup").addEventListener("click", async () => {
-      const r = await api().create_backup();
+      const r = await api().create_backup(state.token);
+      if (handleAuthFailure(r)) return;
       showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
       if (r.ok) renderSettings(container);
     });
     document.getElementById("btn-restore-dialog").addEventListener("click", async () => {
-      const r = await api().restore_backup_dialog();
+      const r = await api().restore_backup_dialog(state.token);
+      if (handleAuthFailure(r)) return;
       if (!r.ok) showToast(r.error, "error");
       else if (!r.data?.cancelled) { showToast(r.message, "success"); renderSettings(container); }
     });
-    document.getElementById("btn-open-data").addEventListener("click", () => api().open_data_folder());
+    document.getElementById("btn-open-data").addEventListener("click", () => api().open_data_folder(state.token));
     document.getElementById("btn-export-inv").addEventListener("click", async () => {
-      const r = await api().export_csv("inventory");
+      const r = await api().export_csv(state.token, "inventory");
+      if (handleAuthFailure(r)) return;
       if (!r.ok) showToast(r.error, "error");
       else if (!r.data?.cancelled) showToast(r.message, "success");
     });
     document.getElementById("btn-export-maint").addEventListener("click", async () => {
-      const r = await api().export_csv("maintenance");
+      const r = await api().export_csv(state.token, "maintenance");
+      if (handleAuthFailure(r)) return;
       if (!r.ok) showToast(r.error, "error");
       else if (!r.data?.cancelled) showToast(r.message, "success");
     });
@@ -933,7 +1529,8 @@
           `Restore database from "${filename}"? A safety copy of your current database will be created automatically first.`,
           "Restore",
           async () => {
-            const r = await api().restore_backup(filename);
+            const r = await api().restore_backup(state.token, filename);
+            if (handleAuthFailure(r)) return;
             showToast(r.ok ? r.message : r.error, r.ok ? "success" : "error");
             if (r.ok) renderSettings(container);
           }
@@ -946,7 +1543,8 @@
       const fd = new FormData(e.target);
       const payload = {};
       fd.forEach((v, k) => { payload[k] = v; });
-      const r = await api().save_settings(payload);
+      const r = await api().save_settings(state.token, payload);
+      if (handleAuthFailure(r)) return;
       if (!r.ok) {
         showToast(r.error, "error");
         return;
@@ -958,7 +1556,113 @@
     });
   }
 
-  // ==================== BOOTSTRAP ====================
+  // ==================== AUTH ACTIONS & BOOTSTRAP ====================
+  async function doLogout() {
+    const oldToken = state.token;
+    state.token = null;
+    state.user = null;
+    if (oldToken) {
+      try {
+        await api().logout(oldToken);
+      } catch (_) {}
+    }
+    showToast("Signed out securely.", "info");
+    clearSessionToLogin("");
+  }
+
+  function bindPasswordToggles() {
+    document.querySelectorAll("[data-pw-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = document.getElementById(btn.getAttribute("data-pw-toggle"));
+        if (!input) return;
+        const showing = input.type === "text";
+        input.type = showing ? "password" : "text";
+        btn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+        btn.title = showing ? "Show password" : "Hide password";
+        btn.innerHTML = showing
+          ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+          : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+      });
+    });
+  }
+
+  function bindAuthEvents() {
+    bindPasswordToggles();
+
+    document.getElementById("auth-theme-btn").addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setAuthError("");
+      const btn = document.getElementById("login-submit-btn");
+      const spinner = document.getElementById("login-spinner");
+      const label = document.getElementById("login-submit-label");
+      const username = document.getElementById("login-username").value.trim();
+      const password = document.getElementById("login-password").value;
+      const remember = document.getElementById("login-remember").checked;
+
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = "Signing in...";
+      try {
+        const res = await api().login(username, password, remember);
+        if (!res.ok) {
+          setAuthError(res.error || "Sign in failed.");
+          document.getElementById("login-password").value = "";
+          document.getElementById("login-password").focus();
+          return;
+        }
+        document.getElementById("login-password").value = "";
+        showToast(res.message, "success");
+        await enterAuthenticatedApp(res.data);
+      } catch (err) {
+        setAuthError(err.message || "Unable to sign in.");
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "Sign In";
+      }
+    });
+
+    document.getElementById("setup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setAuthError("");
+      const fullName = document.getElementById("setup-fullname").value.trim();
+      const username = document.getElementById("setup-username").value.trim();
+      const password = document.getElementById("setup-password").value;
+      const confirm = document.getElementById("setup-confirm").value;
+
+      if (password !== confirm) {
+        setAuthError("Passwords do not match.");
+        return;
+      }
+
+      const btn = document.getElementById("setup-submit-btn");
+      const spinner = document.getElementById("setup-spinner");
+      const label = document.getElementById("setup-submit-label");
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = "Creating account...";
+      try {
+        const res = await api().bootstrap_super_admin(fullName, username, password, true);
+        if (!res.ok) {
+          setAuthError(res.error || "Setup failed.");
+          return;
+        }
+        showToast(res.message, "success");
+        await enterAuthenticatedApp(res.data);
+      } catch (err) {
+        setAuthError(err.message || "Unable to complete setup.");
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "Create Super Admin Account";
+      }
+    });
+  }
+
   function bindShellEvents() {
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => navigate(btn.getAttribute("data-view")));
@@ -976,10 +1680,15 @@
     document.getElementById("theme-toggle-btn").addEventListener("click", async () => {
       const next = state.theme === "dark" ? "light" : "dark";
       applyTheme(next);
-      try {
-        await api().save_settings({ theme: next });
-      } catch (_) {}
+      if (state.token) {
+        try {
+          await api().save_settings(state.token, { theme: next });
+        } catch (_) {}
+      }
     });
+
+    document.getElementById("sidebar-logout-btn").addEventListener("click", doLogout);
+    document.getElementById("topbar-logout-btn").addEventListener("click", doLogout);
 
     document.getElementById("modal-close-btn").addEventListener("click", closeModal);
     document.getElementById("modal-overlay").addEventListener("mousedown", (e) => {
@@ -1006,6 +1715,7 @@
   }
 
   async function initApp() {
+    bindAuthEvents();
     bindShellEvents();
     try {
       const infoRes = await api().get_app_info();
@@ -1015,10 +1725,14 @@
         document.getElementById("crumb-dept").textContent = infoRes.data.department;
         document.getElementById("footer-institution").textContent = infoRes.data.department;
         document.getElementById("footer-version").textContent = "v" + infoRes.data.version;
+        document.getElementById("auth-institution").textContent = infoRes.data.institution;
+        document.getElementById("auth-department").textContent = infoRes.data.department;
+        showAuthScreen(Boolean(infoRes.data.needs_setup), infoRes.data.remembered_username || "", "");
+      } else {
+        showAuthScreen(false, "", infoRes.error || "Unable to load application status.");
       }
-      await renderDashboard(document.getElementById("content"));
     } catch (err) {
-      document.getElementById("content").innerHTML = `<div class="card card-pad empty-state"><strong>Application failed to initialize</strong>${esc(err.message)}</div>`;
+      showAuthScreen(false, "", err.message || "Application failed to initialize.");
     }
   }
 
